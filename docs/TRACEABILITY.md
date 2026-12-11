@@ -31,6 +31,6 @@ Maps each requirement to the tests that prove it. Update in the same commit that
 | E-5.8 CSRF token and origin guard | Unit & Integration | `authMiddleware.test.ts`, `auth.http.test.ts` (`X-CSRF-Token`, `ORIGIN_NOT_ALLOWED`) |
 | E-5.9 Rate limits (configurable, test relaxation) | Unit & Integration | `env.test.ts`, `auth.http.test.ts` (`429 RATE_LIMITED`) |
 | E-6.4 Test DB guard refuses non-local DB | Unit | `backend/tests/unit/guard.test.ts` (`assertSafeTestDatabaseUrl`) |
-| E-7.2 Booking dialog (quantity, estimate, duplicate-submit, errors) | | |
-| E-7.3/E-7.4 UI reflects but never enforces server rules | | |
-| E-7.5 No token in browser storage; CSRF header sent | | |
+| E-7.2 Booking dialog (quantity, estimate, duplicate-submit, errors) | Frontend | `frontend/src/tests/bookingDialog.test.tsx` (stepper, estimate, in-flight disable, 409, retry) |
+| E-7.3/E-7.4 UI reflects but never enforces server rules | Frontend | `frontend/src/tests/lib.test.ts` (`getEventAvailability`), `bookingDialog.test.tsx` (server total) |
+| E-7.5 No token in browser storage; CSRF header sent | Frontend | `frontend/src/tests/apiClient.test.ts` (`credentials: include`, `X-CSRF-Token`, 401 handler) |
