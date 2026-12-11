@@ -138,7 +138,17 @@ npm run build
 
 ## Screenshots
 
-> **Pending:** Live browser screenshots in `docs/screenshots/` could not be captured automatically because Chrome remote debugging (`DevToolsActivePort`) was not enabled during Phase 8. Capture and add screenshots of Login, Events, Event Sheet confirmation, My Bookings, and Manage Events here before submission.
+| Login | Register |
+|---|---|
+| ![Login](docs/screenshots/01-login.png) | ![Register](docs/screenshots/02-register.png) |
+
+| Upcoming Events | My Bookings |
+|---|---|
+| ![Upcoming Events](docs/screenshots/03-events.png) | ![My Bookings](docs/screenshots/04-bookings.png) |
+
+| Manage Events (Admin) | Not Found |
+|---|---|
+| ![Manage Events](docs/screenshots/05-admin-events.png) | ![Not Found](docs/screenshots/06-not-found.png) |
 
 ---
 
@@ -180,7 +190,9 @@ All application routes are mounted under `/api`; `GET /health` is at the root.
 - Raw AI session exports are stored in [`prompts/`](prompts/) and indexed in [`docs/ai-sessions.md`](docs/ai-sessions.md).
 
 ### Author Reflection
-**TODO (written by the human author):** Describe how AI affected your workflow, what worked well, what required manual correction or verification, and key takeaways.
+Using Claude early on to draft `SPEC.md`, `ARCHITECTURE.md`, and `AGENTS.md` gave the rest of the build a clear structure, so when I moved into implementation with Antigravity (Gemini 4 Hydrogen), the agent had concrete rules and SQL invariants to follow instead of guessing. Keeping the workflow on a strict Red → Green → Refactor loop helped catch edge cases in booking concurrency, idempotency keys, and cookie/CSRF handling before they turned into bigger bugs.
+
+AI did not handle environment and local tooling issues on its own. When I hit a `500` on `/api/auth/login`, it turned out `DATABASE_URL` was using Supabase's direct host (which failed over IPv4 on Windows) instead of the Session Pooler URL, and `MIGRATION_DATABASE_URL` still needed to be filled in before running migrations and seeding the admin user. Browser automation through Chrome remote debugging also failed with `DevToolsActivePort` 403 errors, so I switched to Playwright to capture the page screenshots. Overall, AI sped up writing the boilerplate, tests, and docs, while I still had to verify the database setup, environment variables, and live app behavior myself.
 
 ---
 
