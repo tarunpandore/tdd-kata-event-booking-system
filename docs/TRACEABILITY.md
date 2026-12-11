@@ -13,7 +13,7 @@ Maps each requirement to the tests that prove it. Update in the same commit that
 | E-1.3/E-1.4 Concurrency invariant (parallel bookings) | | |
 | E-1.5 Lock order (book vs cancel vs delete races) | | |
 | E-1.6 DB-clock time checks | | |
-| E-1.8 RLS enabled, anon/authenticated revoked | | |
+| E-1.8 RLS enabled, anon/authenticated revoked | Integration | `tests/integration/users.repository.test.ts` (`enables RLS on users table`) |
 | E-2.1 General-admission inventory | | |
 | E-3.1/E-3.2 Cancellation transaction, error precedence, 404 for non-owner | | |
 | E-3.3 Backend-calculated totals, client price ignored | | |
@@ -23,13 +23,13 @@ Maps each requirement to the tests that prove it. Update in the same commit that
 | E-4.4 PUT never writes seats; add-seats atomic | | |
 | E-4.5 Idempotency replay, mismatch, concurrent same key | | |
 | E-4.7 Soft delete policy and booking history | | |
-| E-5.1 Register cannot set role; admin seed | | |
-| E-5.3 Password rules, generic login error | | |
-| E-5.4 JWT claims, expiry, config validation | | |
-| E-5.5 Helmet/CORS/body limit/LIKE escaping | | |
-| E-5.7 Cookie attributes, Bearer support | | |
-| E-5.8 CSRF token and origin guard | | |
-| E-5.9 Rate limits (configurable, test relaxation) | | |
+| E-5.1 Register cannot set role; admin seed | Unit & Integration | `authService.test.ts`, `seedAdmin.test.ts`, `auth.http.test.ts` |
+| E-5.3 Password rules, generic login error | Unit | `authService.test.ts` (byte length, dummy compare, `InvalidCredentialsError`) |
+| E-5.4 JWT claims, expiry, config validation | Unit | `env.test.ts`, `authService.test.ts` (`sub` + `jti` claims) |
+| E-5.5 Helmet/CORS/body limit/LIKE escaping | Integration | `auth.http.test.ts` (Helmet/CORS/Origin; LIKE escaping in Phase 4) |
+| E-5.7 Cookie attributes, Bearer support | Unit & Integration | `authMiddleware.test.ts`, `auth.http.test.ts` (`HttpOnly`, `SameSite`, `Secure`, `Path`, `Max-Age`) |
+| E-5.8 CSRF token and origin guard | Unit & Integration | `authMiddleware.test.ts`, `auth.http.test.ts` (`X-CSRF-Token`, `ORIGIN_NOT_ALLOWED`) |
+| E-5.9 Rate limits (configurable, test relaxation) | Unit & Integration | `env.test.ts`, `auth.http.test.ts` (`429 RATE_LIMITED`) |
 | E-6.4 Test DB guard refuses non-local DB | Unit | `backend/tests/unit/guard.test.ts` (`assertSafeTestDatabaseUrl`) |
 | E-7.2 Booking dialog (quantity, estimate, duplicate-submit, errors) | | |
 | E-7.3/E-7.4 UI reflects but never enforces server rules | | |
