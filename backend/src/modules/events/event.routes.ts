@@ -24,6 +24,7 @@ export function createEventRouter(deps: EventRouterDeps): Router {
   router.post('/', deps.csrf, adminOnly, validateBody(createEventSchema), deps.controller.create);
   router.put('/:id', validId, deps.csrf, adminOnly, validateBody(updateEventSchema), deps.controller.update);
   router.delete('/:id', validId, deps.csrf, adminOnly, deps.controller.remove);
+  router.post('/:id/add-seats', validId, deps.csrf, adminOnly, deps.controller.addSeats);
 
   return router;
 }

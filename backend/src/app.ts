@@ -111,6 +111,7 @@ export function createApp(config: AppConfig, deps: AppDeps): Express {
       createBookingRouter({
         controller: bookingController,
         authenticate: authMw,
+        csrf: csrfMw,
       }),
     );
   }
