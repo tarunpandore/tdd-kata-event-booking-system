@@ -1,0 +1,12 @@
+# Local, disposable PostgreSQL for integration and concurrency tests ONLY.
+services:
+  test-db:
+    image: postgres:17-alpine   # Confirmed 17 by author. VERIFY against the Supabase project before the first migration (V-1)
+    environment:
+      POSTGRES_USER: test
+      POSTGRES_PASSWORD: test
+      POSTGRES_DB: ticketing_test
+    ports:
+      - "54329:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
