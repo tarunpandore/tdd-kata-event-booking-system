@@ -1,5 +1,6 @@
 import { ConflictError, NotFoundError, ValidationError } from '../../src/errors/AppError';
 import {
+  addSeatsSchema,
   createEventSchema,
   searchEventsQuerySchema,
   updateEventSchema,
@@ -29,6 +30,7 @@ function makeRepo(overrides: Partial<EventRepository> = {}): EventRepository {
     searchUpcoming: jest.fn(),
     update: jest.fn(),
     softDelete: jest.fn(),
+    addSeats: jest.fn(),
     ...overrides,
   };
 }
@@ -239,5 +241,20 @@ describe('EventService', () => {
     await expect(
       service.deleteEvent('11111111-1111-4111-8111-111111111111'),
     ).rejects.toThrow(NotFoundError);
+  });
+
+  it('validates addSeatsSchema bounds (1..100000) and delegates addSeats', async () => {
+    expect(addSeatsSchema.parse({ seats: 50 })).toEqual({ seats: 50 });
+    for (const bad of [0, -5, 1.5, 100_001, '10', undefined]) {
+      expect(() => addSeatsSchema.parse({ seats: bad })).toThrow();
+    }
+
+    const updated = makeEvent({ totalSeats: 150, seatsAvailable: 150 });
+    const repo = makeRepo({ addSeats: jest.fn().mockResolvedValue(updated) });
+    const service = new EventService(repo);
+
+    const res = await service.addSeats('11111111-1111-4111-8111-111111111111', 50);
+    expect(repo.addSeats).toHaveBeenCalledWith('11111111-1111-4111-8111-111111111111', 50);
+    expect(res).toEqual(updated);
   });
 });

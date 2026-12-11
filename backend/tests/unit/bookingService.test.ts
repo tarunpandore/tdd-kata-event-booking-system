@@ -33,6 +33,7 @@ function makeRepo(overrides: Partial<BookingRepository> = {}): BookingRepository
   return {
     book: jest.fn(),
     listByUser: jest.fn(),
+    cancel: jest.fn(),
     ...overrides,
   };
 }
@@ -141,5 +142,24 @@ describe('BookingService', () => {
     const res = await service.listMyBookings('u-1');
     expect(repo.listByUser).toHaveBeenCalledWith('u-1');
     expect(res).toEqual(rows);
+  });
+
+  it('cancels a booking and propagates 404/409 errors from repository', async () => {
+    const cancelled = makeBooking({ status: 'cancelled', cancelledAt: new Date() });
+    const repo = makeRepo({
+      cancel: jest
+        .fn()
+        .mockResolvedValueOnce(cancelled)
+        .mockRejectedValueOnce(new NotFoundError('Booking not found'))
+        .mockRejectedValueOnce(new ConflictError('ALREADY_CANCELLED', 'Already cancelled')),
+    });
+    const service = new BookingService(repo);
+
+    const res = await service.cancelBooking('b-1', 'u-1');
+    expect(repo.cancel).toHaveBeenCalledWith('b-1', 'u-1');
+    expect(res.status).toBe('cancelled');
+
+    await expect(service.cancelBooking('b-1', 'other-user')).rejects.toThrow(NotFoundError);
+    await expect(service.cancelBooking('b-1', 'u-1')).rejects.toThrow(ConflictError);
   });
 });
