@@ -30,7 +30,7 @@ Maps each requirement to the tests that prove it. Update in the same commit that
 | E-5.7 Cookie attributes, Bearer support | | |
 | E-5.8 CSRF token and origin guard | | |
 | E-5.9 Rate limits (configurable, test relaxation) | | |
-| E-6.4 Test DB guard refuses non-local DB | | |
+| E-6.4 Test DB guard refuses non-local DB | Unit | `backend/tests/unit/guard.test.ts` (`assertSafeTestDatabaseUrl`) |
 | E-7.2 Booking dialog (quantity, estimate, duplicate-submit, errors) | | |
 | E-7.3/E-7.4 UI reflects but never enforces server rules | | |
 | E-7.5 No token in browser storage; CSRF header sent | | |
