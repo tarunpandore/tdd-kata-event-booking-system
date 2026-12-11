@@ -178,16 +178,15 @@ Unique ID, event code, name, venue, category (e.g. concert, conference, sports, 
 | — | `PUT /api/events/:id`: full replacement of `eventCode, name, venue, category, startsAt, ticketPrice`. Deleted event → 404. Started event → 409 `EVENT_STARTED` (same for `add-seats`). |
 | — | Search: `name` and `venue` partial, case-insensitive (`ILIKE`, wildcards escaped); `category` exact on the lower-cased value; `from`/`to` inclusive ISO-8601 timestamps; `minPrice`/`maxPrice` inclusive. All combined with AND. |
 | — | Rate limits: defaults in E-5.9, configurable, relaxed via test config. |
-| — | Postgres major version **17** (pending verification, V-1). |
+| — | Postgres major version **17** (`17.12` verified on Supabase `event-booking-system`, V-1). |
+| U-18 | **Include** `token` in `POST /api/auth/login` response body alongside `user` and `csrfToken` (SPA ignores it). |
+| U-20 | Accept `GET /api/auth/me`, `POST /api/auth/logout`, and `GET /health`. |
 
 ### C.2 Still open or needing verification
 | ID | Item | Default until confirmed |
 |---|---|---|
-| V-1 | Verify the Supabase project runs Postgres 17 before the first migration; align `docker-compose.test.yml` if not. | 17 |
 | V-2 | Verify the exact name Antigravity reports for itself and update AGENTS §3 if different. | Name in U-1 |
-| U-18 | Should the login response body also include `token` for non-browser clients/reviewers (PDF says "token-based authentication")? The SPA ignores it and never stores it. Trade-off: slightly weaker XSS posture versus easier API review. | **Include** `token` |
 | U-19 | Cookie `SameSite`: `Strict` by default. Deployment must keep frontend and API same-site, or use `SameSite=None; Secure` (CSRF defenses still apply). Decide at deployment time. | `Strict` |
-| U-20 | Endpoints added beyond the PDF because cookie auth needs them: `GET /api/auth/me` (session restore + CSRF token), `POST /api/auth/logout` (clears HttpOnly cookie). Plus infra `GET /health`. | Accept |
 
 ---
 
