@@ -31,6 +31,11 @@ export function assertSafeTestDatabaseUrl(rawUrl: string | undefined): string {
   }
 
   const dbName = parsed.pathname.replace(/^\/+/, '');
+  if (dbName.includes('/')) {
+    throw new Error(
+      `Refusing path "${parsed.pathname}" in TEST_DATABASE_URL; expected a single database name`,
+    );
+  }
   if (!dbName || !dbName.endsWith('_test')) {
     throw new Error(
       `Refusing database "${dbName}" in TEST_DATABASE_URL; database name must end with _test`,
