@@ -1,0 +1,200 @@
+import type { Pool } from 'pg';
+import {
+  ConflictError,
+  NotFoundError,
+  ServiceUnavailableError,
+  UnprocessableEntityError,
+} from '../../errors/AppError';
+import type {
+  BookTicketsInput,
+  BookTicketsResult,
+  BookingRecord,
+  BookingRepository,
+  BookingStatus,
+  BookingWithEventRecord,
+} from './booking.repository';
+
+interface BookingRow {
+  id: string;
+  event_id: string;
+  tickets: number;
+  unit_price: string;
+  total_price: string;
+  status: BookingStatus;
+  booked_at: Date;
+  cancelled_at: Date | null;
+}
+
+interface BookingWithEventRow extends BookingRow {
+  event_code: string;
+  event_name: string;
+  event_venue: string;
+  event_starts_at: Date;
+  event_deleted_at: Date | null;
+}
+
+const BOOKING_COLUMNS = `id, event_id, tickets, unit_price::text AS unit_price, total_price::text AS total_price, status, booked_at, cancelled_at`;
+
+function mapBookingRow(row: BookingRow): BookingRecord {
+  return {
+    id: row.id,
+    eventId: row.event_id,
+    tickets: row.tickets,
+    unitPrice: row.unit_price,
+    totalPrice: row.total_price,
+    status: row.status,
+    bookedAt: row.booked_at,
+    cancelledAt: row.cancelled_at,
+  };
+}
+
+function getPgCode(err: unknown): string | undefined {
+  if (typeof err === 'object' && err !== null && 'code' in err) {
+    return (err as { code?: string }).code;
+  }
+  return undefined;
+}
+
+export class PgBookingRepository implements BookingRepository {
+  constructor(private readonly pool: Pool) {}
+
+  private async findByIdempotencyKey(
+    userId: string,
+    idempotencyKey: string,
+  ): Promise<BookingRecord | null> {
+    const res = await this.pool.query<BookingRow>(
+      `SELECT ${BOOKING_COLUMNS}
+       FROM bookings
+       WHERE user_id = $1 AND idempotency_key = $2`,
+      [userId, idempotencyKey],
+    );
+    const row = res.rows[0];
+    return row ? mapBookingRow(row) : null;
+  }
+
+  private resolveIdempotentHit(
+    existing: BookingRecord,
+    input: BookTicketsInput,
+  ): BookTicketsResult {
+    if (existing.eventId === input.eventId && existing.tickets === input.tickets) {
+      return { booking: existing, replayed: true };
+    }
+    throw new UnprocessableEntityError(
+      'IDEMPOTENCY_KEY_REUSED',
+      'Idempotency-Key was already used with a different booking payload',
+    );
+  }
+
+  async book(input: BookTicketsInput): Promise<BookTicketsResult> {
+    if (input.idempotencyKey) {
+      const existing = await this.findByIdempotencyKey(input.userId, input.idempotencyKey);
+      if (existing) {
+        return this.resolveIdempotentHit(existing, input);
+      }
+    }
+
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+
+      const reserveRes = await client.query<{ ticket_price: string }>(
+        `UPDATE events
+         SET seats_available = seats_available - $2,
+             updated_at = now()
+         WHERE id = $1
+           AND deleted_at IS NULL
+           AND starts_at > clock_timestamp()
+           AND seats_available >= $2
+         RETURNING ticket_price::text AS ticket_price`,
+        [input.eventId, input.tickets],
+      );
+
+      const reserved = reserveRes.rows[0];
+      if (!reserved) {
+        const diagRes = await client.query<{
+          deleted_at: Date | null;
+          started: boolean;
+          seats_available: number;
+        }>(
+          `SELECT deleted_at, (starts_at <= clock_timestamp()) AS started, seats_available
+           FROM events
+           WHERE id = $1`,
+          [input.eventId],
+        );
+        const diag = diagRes.rows[0];
+        if (!diag || diag.deleted_at !== null) {
+          throw new NotFoundError('Event not found');
+        }
+        if (diag.started) {
+          throw new ConflictError('EVENT_STARTED', 'Cannot book an event that has already started');
+        }
+        if (diag.seats_available === 0) {
+          throw new ConflictError('SOLD_OUT', 'Event is sold out');
+        }
+        throw new ConflictError('INSUFFICIENT_SEATS', 'Not enough seats available');
+      }
+
+      const insertRes = await client.query<BookingRow>(
+        `INSERT INTO bookings (user_id, event_id, tickets, unit_price, total_price, status, idempotency_key)
+         VALUES ($1, $2, $3::integer, $4::numeric, $4::numeric * $3::integer, 'confirmed', $5)
+         RETURNING ${BOOKING_COLUMNS}`,
+        [input.userId, input.eventId, input.tickets, reserved.ticket_price, input.idempotencyKey ?? null],
+      );
+
+      await client.query('COMMIT');
+      const row = insertRes.rows[0];
+      if (!row) throw new Error('Failed to insert booking');
+      return { booking: mapBookingRow(row), replayed: false };
+    } catch (err) {
+      await client.query('ROLLBACK');
+      const code = getPgCode(err);
+
+      if (code === '23505' && input.idempotencyKey) {
+        const existing = await this.findByIdempotencyKey(input.userId, input.idempotencyKey);
+        if (existing) {
+          return this.resolveIdempotentHit(existing, input);
+        }
+      }
+      if (code === '55P03' || code === '57014') {
+        throw new ServiceUnavailableError();
+      }
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+
+  async listByUser(userId: string): Promise<BookingWithEventRecord[]> {
+    const res = await this.pool.query<BookingWithEventRow>(
+      `SELECT b.id,
+              b.event_id,
+              b.tickets,
+              b.unit_price::text AS unit_price,
+              b.total_price::text AS total_price,
+              b.status,
+              b.booked_at,
+              b.cancelled_at,
+              e.event_code,
+              e.name AS event_name,
+              e.venue AS event_venue,
+              e.starts_at AS event_starts_at,
+              e.deleted_at AS event_deleted_at
+       FROM bookings b
+       JOIN events e ON e.id = b.event_id
+       WHERE b.user_id = $1
+       ORDER BY b.booked_at DESC`,
+      [userId],
+    );
+
+    return res.rows.map((row) => ({
+      ...mapBookingRow(row),
+      event: {
+        eventCode: row.event_code,
+        name: row.event_name,
+        venue: row.event_venue,
+        startsAt: row.event_starts_at,
+        deleted: row.event_deleted_at !== null,
+      },
+    }));
+  }
+}
