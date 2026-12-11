@@ -1,6 +1,15 @@
 import { z } from 'zod';
 
 export const MAX_TOTAL_SEATS = 10_000_000;
+export const MAX_ADD_SEATS_PER_CALL = 100_000;
+
+export const addSeatsSchema = z.object({
+  seats: z
+    .number({ message: 'seats must be a whole number between 1 and 100000' })
+    .int('seats must be a whole number between 1 and 100000')
+    .min(1, 'seats must be at least 1')
+    .max(MAX_ADD_SEATS_PER_CALL, `seats cannot exceed ${MAX_ADD_SEATS_PER_CALL}`),
+});
 
 const EVENT_CODE_REGEX = /^[A-Z0-9_-]{3,32}$/;
 const MONEY_STRING_REGEX = /^\d+(\.\d{1,2})?$/;

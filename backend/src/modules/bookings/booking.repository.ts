@@ -38,4 +38,5 @@ export interface BookTicketsResult {
 export interface BookingRepository {
   book(input: BookTicketsInput): Promise<BookTicketsResult>;
   listByUser(userId: string): Promise<BookingWithEventRecord[]>;
+  cancel(bookingId: string, userId: string): Promise<BookingRecord>;
 }

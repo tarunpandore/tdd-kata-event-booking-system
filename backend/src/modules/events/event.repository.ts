@@ -29,4 +29,5 @@ export interface EventRepository {
   searchUpcoming(query: SearchEventsQuery): Promise<EventRecord[]>;
   update(id: string, input: UpdateEventInput): Promise<EventRecord>;
   softDelete(id: string): Promise<void>;
+  addSeats(id: string, seats: number): Promise<EventRecord>;
 }

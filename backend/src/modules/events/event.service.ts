@@ -62,4 +62,13 @@ export class EventService {
   async deleteEvent(id: string): Promise<void> {
     await this.eventRepo.softDelete(id);
   }
+
+  /**
+   * Atomically adds capacity and available seats to an upcoming non-deleted event.
+   * Throws NotFoundError (404), ConflictError('EVENT_STARTED') (409), or
+   * ValidationError('SEAT_LIMIT_EXCEEDED') (400).
+   */
+  async addSeats(id: string, seats: number): Promise<EventRecord> {
+    return this.eventRepo.addSeats(id, seats);
+  }
 }

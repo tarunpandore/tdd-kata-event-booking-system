@@ -2,6 +2,7 @@ import { ValidationError } from '../../errors/AppError';
 import type {
   BookTicketsInput,
   BookTicketsResult,
+  BookingRecord,
   BookingRepository,
   BookingWithEventRecord,
 } from './booking.repository';
@@ -35,5 +36,15 @@ export class BookingService {
    */
   async listMyBookings(userId: string): Promise<BookingWithEventRecord[]> {
     return this.bookingRepo.listByUser(userId);
+  }
+
+  /**
+   * Cancels a confirmed booking owned by the user before the event starts
+   * and restores its tickets to the event's available seats.
+   * Throws NotFoundError (404), ConflictError('ALREADY_CANCELLED') (409), or
+   * ConflictError('CANCELLATION_CLOSED') (409).
+   */
+  async cancelBooking(bookingId: string, userId: string): Promise<BookingRecord> {
+    return this.bookingRepo.cancel(bookingId, userId);
   }
 }
