@@ -4,6 +4,7 @@ import { parseEnv } from './config/env';
 dotenv.config();
 import { createPool } from './db/pool';
 import { PgUserRepository } from './modules/auth/auth.pg.repository';
+import { PgBookingRepository } from './modules/bookings/booking.pg.repository';
 import { PgEventRepository } from './modules/events/event.pg.repository';
 import { createApp } from './app';
 
@@ -16,7 +17,8 @@ function start(): void {
   const pool = createPool(config.databaseUrl);
   const userRepo = new PgUserRepository(pool);
   const eventRepo = new PgEventRepository(pool);
-  const app = createApp(config, { userRepo, eventRepo });
+  const bookingRepo = new PgBookingRepository(pool);
+  const app = createApp(config, { userRepo, eventRepo, bookingRepo });
 
   const server = app.listen(config.port, () => {
     console.log(`Server listening on port ${config.port}`);
