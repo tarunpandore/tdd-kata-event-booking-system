@@ -208,7 +208,7 @@ RETURNING *;
 - `originGuard`: for `POST/PUT/PATCH/DELETE`, if `Origin` is present and not in `CORS_ORIGINS` → 403 `ORIGIN_NOT_ALLOWED`. Covers login/register (login CSRF). Absent `Origin` is allowed (non-browser clients) but does not bypass the token check below.
 - `csrf`: for unsafe methods authenticated by **cookie**, require `X-CSRF-Token` equal to `base64url(HMAC-SHA256(JWT_SECRET, "csrf:" + jti))`, compared with `crypto.timingSafeEqual` after a length check; else 403 `CSRF_INVALID`. Bearer requests skip this check. The token is bound to the session, never stored in a readable cookie, and is delivered only in the login and `/auth/me` response bodies, which a cross-site page cannot read because credentialed CORS is allow-listed.
 - `GET` handlers never change state, so `SameSite=Strict` plus the checks above cover all mutations.
-- `POST /api/auth/logout` clears the cookie (`Max-Age=0`, same attributes). No server-side revocation (E-5.4).
+- `POST /api/auth/logout` clears the cookie (`Max-Age=0`, matching `HttpOnly`, `Secure`, `SameSite`, `Path=/api` attributes) and returns `204`. Cookie-authenticated calls require `X-CSRF-Token`; Bearer-authenticated calls are exempt from CSRF and still return `204` (clearing any cookie if present), while the client is responsible for discarding its Bearer token. Because auth is stateless with no server-side JWT revocation (E-5.4), any previously issued token remains valid until `exp` (documented v1 limitation).
 
 **Other controls**
 - Register: schema has no `role`; always `user`. Email trimmed and lower-cased; duplicate → 409.

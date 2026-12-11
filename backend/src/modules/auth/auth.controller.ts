@@ -82,6 +82,12 @@ export class AuthController {
     }
   };
 
+  /**
+   * Stateless logout (E-5.4): clears the HttpOnly session cookie with matching
+   * attributes (Max-Age=0) and returns 204. Cookie-authenticated calls are
+   * CSRF-protected; Bearer-authenticated calls are exempt and must discard the
+   * token client-side. No server-side JWT revocation is performed in v1.
+   */
   logout = (_req: Request, res: Response): void => {
     res.clearCookie(this.config.cookieName, buildCookieOptions(this.config, false));
     res.status(204).send();
