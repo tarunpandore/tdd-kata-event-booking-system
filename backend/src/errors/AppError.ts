@@ -63,6 +63,12 @@ export class ConflictError extends AppError {
   }
 }
 
+export class UnprocessableEntityError extends AppError {
+  constructor(code: string, message: string) {
+    super(422, code, message);
+  }
+}
+
 export class RateLimitedError extends AppError {
   constructor(message = 'Too many requests, please try again later') {
     super(429, 'RATE_LIMITED', message);
