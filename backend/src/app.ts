@@ -11,9 +11,14 @@ import { AuthController } from './modules/auth/auth.controller';
 import type { UserRepository } from './modules/auth/auth.repository';
 import { createAuthRouter } from './modules/auth/auth.routes';
 import { AuthService } from './modules/auth/auth.service';
+import { EventController } from './modules/events/event.controller';
+import type { EventRepository } from './modules/events/event.repository';
+import { createEventRouter } from './modules/events/event.routes';
+import { EventService } from './modules/events/event.service';
 
 export interface AppDeps {
   userRepo: UserRepository;
+  eventRepo?: EventRepository;
 }
 
 /**
@@ -71,6 +76,19 @@ export function createApp(config: AppConfig, deps: AppDeps): Express {
       csrf: csrfMw,
     }),
   );
+
+  if (deps.eventRepo) {
+    const eventService = new EventService(deps.eventRepo);
+    const eventController = new EventController(eventService);
+    app.use(
+      '/api/events',
+      createEventRouter({
+        controller: eventController,
+        authenticate: authMw,
+        csrf: csrfMw,
+      }),
+    );
+  }
 
   app.use(errorHandler);
 
