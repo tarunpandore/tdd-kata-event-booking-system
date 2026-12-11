@@ -197,4 +197,71 @@ export class PgBookingRepository implements BookingRepository {
       },
     }));
   }
+
+  async cancel(bookingId: string, userId: string): Promise<BookingRecord> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+
+      const bookingRes = await client.query<{ event_id: string; status: BookingStatus }>(
+        `SELECT event_id, status
+         FROM bookings
+         WHERE id = $1 AND user_id = $2`,
+        [bookingId, userId],
+      );
+      const found = bookingRes.rows[0];
+      if (!found) {
+        throw new NotFoundError('Booking not found');
+      }
+      if (found.status === 'cancelled') {
+        throw new ConflictError('ALREADY_CANCELLED', 'Booking is already cancelled');
+      }
+
+      // Global lock order: lock events row BEFORE updating bookings.
+      const eventRes = await client.query<{ open: boolean }>(
+        `SELECT (starts_at > clock_timestamp()) AS open
+         FROM events
+         WHERE id = $1
+         FOR UPDATE`,
+        [found.event_id],
+      );
+      if (!eventRes.rows[0]?.open) {
+        throw new ConflictError(
+          'CANCELLATION_CLOSED',
+          'Cannot cancel booking after event has started',
+        );
+      }
+
+      const updateBookingRes = await client.query<BookingRow>(
+        `UPDATE bookings
+         SET status = 'cancelled', cancelled_at = now()
+         WHERE id = $1 AND user_id = $2 AND status = 'confirmed'
+         RETURNING ${BOOKING_COLUMNS}`,
+        [bookingId, userId],
+      );
+      const cancelled = updateBookingRes.rows[0];
+      if (!cancelled) {
+        throw new ConflictError('ALREADY_CANCELLED', 'Booking is already cancelled');
+      }
+
+      await client.query(
+        `UPDATE events
+         SET seats_available = seats_available + $2, updated_at = now()
+         WHERE id = $1`,
+        [found.event_id, cancelled.tickets],
+      );
+
+      await client.query('COMMIT');
+      return mapBookingRow(cancelled);
+    } catch (err) {
+      await client.query('ROLLBACK');
+      const code = getPgCode(err);
+      if (code === '55P03' || code === '57014') {
+        throw new ServiceUnavailableError();
+      }
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
 }

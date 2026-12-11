@@ -1,5 +1,5 @@
 import type { Pool } from 'pg';
-import { ConflictError, NotFoundError } from '../../errors/AppError';
+import { ConflictError, NotFoundError, ValidationError } from '../../errors/AppError';
 import type {
   CreateEventRepoInput,
   EventRecord,
@@ -220,6 +220,48 @@ export class PgEventRepository implements EventRepository {
       throw err;
     } finally {
       client.release();
+    }
+  }
+
+  async addSeats(id: string, seats: number): Promise<EventRecord> {
+    try {
+      const res = await this.pool.query<EventRow>(
+        `UPDATE events
+         SET total_seats = total_seats + $2,
+             seats_available = seats_available + $2,
+             updated_at = now()
+         WHERE id = $1 AND deleted_at IS NULL AND starts_at > clock_timestamp()
+         RETURNING ${EVENT_COLUMNS}`,
+        [id, seats],
+      );
+      const row = res.rows[0];
+      if (row) {
+        return mapEventRow(row);
+      }
+
+      const check = await this.pool.query<{ deleted_at: Date | null }>(
+        `SELECT deleted_at FROM events WHERE id = $1`,
+        [id],
+      );
+      const existing = check.rows[0];
+      if (!existing || existing.deleted_at !== null) {
+        throw new NotFoundError('Event not found');
+      }
+      throw new ConflictError('EVENT_STARTED', 'Cannot add seats to a started event');
+    } catch (err) {
+      if (
+        typeof err === 'object' &&
+        err !== null &&
+        'code' in err &&
+        (err as { code?: string }).code === '23514'
+      ) {
+        throw new ValidationError(
+          'Total seats cannot exceed 10,000,000',
+          undefined,
+          'SEAT_LIMIT_EXCEEDED',
+        );
+      }
+      throw err;
     }
   }
 }
