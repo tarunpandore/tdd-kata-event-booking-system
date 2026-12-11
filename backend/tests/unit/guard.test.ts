@@ -39,6 +39,15 @@ describe('assertSafeTestDatabaseUrl', () => {
     ).toThrow(/_test/);
   });
 
+  it('rejects database URLs with multiple path segments', () => {
+    expect(() =>
+      assertSafeTestDatabaseUrl('postgres://test:test@localhost:5432/foo/bar_test'),
+    ).toThrow(/single database name/i);
+    expect(() =>
+      assertSafeTestDatabaseUrl('postgres://test:test@localhost:5432/ticketing_test/extra'),
+    ).toThrow(/single database name/i);
+  });
+
   it('rejects malformed URLs or non-postgres protocols', () => {
     expect(() => assertSafeTestDatabaseUrl('not-a-url')).toThrow(/invalid/i);
     expect(() =>
