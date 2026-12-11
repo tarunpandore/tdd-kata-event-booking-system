@@ -157,7 +157,7 @@ Unique ID, event code, name, venue, category (e.g. concert, conference, sports, 
 ### C.1 Confirmed by the author (2026-12-11)
 | ID | Decision |
 |---|---|
-| U-1 | Trailer for the Antigravity agent: `Co-authored-by: Antigravity with Gemini 4 Hydrogen <AI@users.noreply.github.com>` (name as supplied by the author; it must match what the tool reports, see V-2). Any other AI tool whose output is in a commit gets its own trailer (e.g. Claude for Phase 0 documents). |
+| U-1 | Trailer for the Antigravity agent: `Co-authored-by: Antigravity with Gemini 4 Hydrogen <noreply@antigravity.dev>` (name as supplied by the author; it must match what the tool reports, see V-2). Any other AI tool whose output is in a commit gets its own trailer (e.g. Claude for Phase 0 documents). |
 | U-2 | **Include all sessions** in `prompts/`, raw, including the analysis and spec-generation sessions. |
 | U-3 | Currency **INR**. DB stores amounts only; frontend uses `VITE_CURRENCY_CODE=INR` and `Intl.NumberFormat('en-IN')`. |
 | U-4 | Category: free text, trimmed, lower-cased; UI suggests concert/conference/sports/theatre. |

@@ -41,10 +41,10 @@ test(bookings): reject booking when tickets exceed seats available
 Red evidence: BookingService › rejects tickets > seatsAvailable
 fails with "Expected INSUFFICIENT_SEATS, received undefined".
 
-Co-authored-by: Antigravity with Gemini 4 Hydrogen <AI@users.noreply.github.com>
+Co-authored-by: Antigravity with Gemini 4 Hydrogen <noreply@antigravity.dev>
 ```
 - The assessment asks for two empty lines before the trailer; Git collapses consecutive blank lines in normal commit cleanup, so the result is one blank line. That is a valid trailer block. Verify with `git log -1 --format=%B | git interpret-trailers --parse`.
-- **Registered identities** (SPEC U-1): `Antigravity with Gemini 4 Hydrogen <AI@users.noreply.github.com>` (as supplied by the author; the human verifies it matches what the tool reports, V-2). Phase 0 documents were drafted with Claude, so that commit also carries `Claude <noreply@anthropic.com>`.
+- **Registered identities** (SPEC U-1): `Antigravity with Gemini 4 Hydrogen <noreply@antigravity.dev>` (as supplied by the author; the human verifies it matches what the tool reports, V-2). Phase 0 documents were drafted with Claude, so that commit also carries `Claude <noreply@anthropic.com>`.
 - Use one trailer line **per tool that contributed to that commit**. Never invent identities. If a new tool is used, stop and ask the human for its exact name first.
 - Do not add a trailer to commits where no AI was used. Do not omit one where it was.
 - Add one line in the commit body saying what the AI did and what the human changed, when relevant.
