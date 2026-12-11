@@ -1,4 +1,4 @@
-import { ConflictError, NotFoundError } from '../../src/errors/AppError';
+import { ConflictError, NotFoundError, ValidationError } from '../../src/errors/AppError';
 import { createPool } from '../../src/db/pool';
 import { PgEventRepository } from '../../src/modules/events/event.pg.repository';
 import { assertSafeTestDatabaseUrl } from '../helpers/guard';
@@ -176,5 +176,35 @@ describe('PgEventRepository & events migration (integration)', () => {
       maxPrice: '600.00',
     });
     expect(combined.map((e) => e.eventCode)).toEqual(['ROCK-1']);
+  });
+
+  it('addSeats increments capacity atomically and enforces started/deleted/limit rules', async () => {
+    const ev = await repo.create({
+      eventCode: 'ADD-1',
+      name: 'Add Seats',
+      venue: 'Hall',
+      category: 'conference',
+      startsAt: future(24),
+      ticketPrice: '100.00',
+      totalSeats: 100,
+      seatsAvailable: 100,
+    });
+
+    const added = await repo.addSeats(ev.id, 50);
+    expect(added.totalSeats).toBe(150);
+    expect(added.seatsAvailable).toBe(150);
+
+    // Exceeding 10,000,000 -> SEAT_LIMIT_EXCEEDED
+    await repo.addSeats(ev.id, 100_000);
+    await pool.query(`UPDATE events SET total_seats = 9999990, seats_available = 9999990 WHERE id = $1`, [ev.id]);
+    await expect(repo.addSeats(ev.id, 20)).rejects.toThrow(ValidationError);
+
+    // Started event -> EVENT_STARTED
+    await pool.query(`UPDATE events SET starts_at = now() - interval '1 hour' WHERE id = $1`, [ev.id]);
+    await expect(repo.addSeats(ev.id, 10)).rejects.toThrow(ConflictError);
+
+    // Deleted event -> NOT_FOUND
+    await repo.softDelete(ev.id);
+    await expect(repo.addSeats(ev.id, 10)).rejects.toThrow(NotFoundError);
   });
 });

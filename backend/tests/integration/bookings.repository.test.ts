@@ -205,4 +205,41 @@ describe('PgBookingRepository & bookings migration (integration)', () => {
     expect(history).toHaveLength(1);
     expect(history[0]?.event.deleted).toBe(true);
   });
+
+  it('cancels a booking, restores seats, and enforces ownership, double-cancel, and start-time rules', async () => {
+    const owner = await seedUser('owner@example.com');
+    const other = await seedUser('other@example.com');
+    const ev = await seedEvent(10, '100.00');
+
+    const { booking } = await bookingRepo.book({
+      userId: owner.id,
+      eventId: ev.id,
+      tickets: 4,
+    });
+
+    // Non-owner and missing -> 404
+    await expect(bookingRepo.cancel(booking.id, other.id)).rejects.toThrow(NotFoundError);
+    await expect(
+      bookingRepo.cancel('11111111-1111-4111-8111-111111111111', owner.id),
+    ).rejects.toThrow(NotFoundError);
+
+    // Valid cancel restores seats
+    const cancelled = await bookingRepo.cancel(booking.id, owner.id);
+    expect(cancelled.status).toBe('cancelled');
+    expect(cancelled.cancelledAt).not.toBeNull();
+
+    const evRow = await pool.query<{ seats_available: number }>(
+      `SELECT seats_available FROM events WHERE id = $1`,
+      [ev.id],
+    );
+    expect(evRow.rows[0]?.seats_available).toBe(10);
+
+    // Double cancel -> ALREADY_CANCELLED
+    await expect(bookingRepo.cancel(booking.id, owner.id)).rejects.toThrow(ConflictError);
+
+    // Cancel after event starts -> CANCELLATION_CLOSED
+    const lateBooking = await bookingRepo.book({ userId: owner.id, eventId: ev.id, tickets: 2 });
+    await pool.query(`UPDATE events SET starts_at = now() - interval '1 minute' WHERE id = $1`, [ev.id]);
+    await expect(bookingRepo.cancel(lateBooking.booking.id, owner.id)).rejects.toThrow(ConflictError);
+  });
 });

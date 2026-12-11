@@ -157,4 +157,74 @@ describe('Bookings concurrency invariants (integration)', () => {
       expect(Number(confirmedCount.rows[0]?.count)).toBeGreaterThan(0);
     }
   });
+
+  it('allows exactly 1 success out of 10 parallel double-cancel calls on the same booking', async () => {
+    const user = await userRepo.create({
+      name: 'Cancel User',
+      email: 'dblcancel@example.com',
+      passwordHash: 'hash',
+      role: 'user',
+    });
+    const ev = await eventRepo.create({
+      eventCode: 'CANCEL-RACE',
+      name: 'Cancel Race',
+      venue: 'Hall',
+      category: 'concert',
+      startsAt: future(24),
+      ticketPrice: '200.00',
+      totalSeats: 10,
+      seatsAvailable: 10,
+    });
+    const { booking } = await bookingRepo.book({ userId: user.id, eventId: ev.id, tickets: 4 });
+
+    const results = await Promise.allSettled(
+      Array.from({ length: 10 }, () => bookingRepo.cancel(booking.id, user.id)),
+    );
+
+    const fulfilled = results.filter((r) => r.status === 'fulfilled');
+    const rejected = results.filter((r) => r.status === 'rejected');
+
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(9);
+    await assertInventoryInvariant(ev.id);
+  });
+
+  it('maintains invariant during book-vs-cancel and add-seats-vs-book races', async () => {
+    const users = await Promise.all(
+      Array.from({ length: 15 }, (_, i) =>
+        userRepo.create({
+          name: `Mix ${i}`,
+          email: `mix${i}@example.com`,
+          passwordHash: 'hash',
+          role: 'user',
+        }),
+      ),
+    );
+    const ev = await eventRepo.create({
+      eventCode: 'MIX-RACE',
+      name: 'Mix Race',
+      venue: 'Arena',
+      category: 'sports',
+      startsAt: future(24),
+      ticketPrice: '300.00',
+      totalSeats: 10,
+      seatsAvailable: 10,
+    });
+
+    const initialBookings = await Promise.all(
+      users.slice(0, 5).map((u) => bookingRepo.book({ userId: u.id, eventId: ev.id, tickets: 2 })),
+    );
+
+    // 5 parallel cancels + 10 parallel new bookings + 3 parallel add-seats
+    const cancelOps = initialBookings.map((b, i) =>
+      bookingRepo.cancel(b.booking.id, users[i]!.id),
+    );
+    const bookOps = users
+      .slice(5)
+      .map((u) => bookingRepo.book({ userId: u.id, eventId: ev.id, tickets: 1 }));
+    const addOps = Array.from({ length: 3 }, () => eventRepo.addSeats(ev.id, 2));
+
+    await Promise.allSettled([...cancelOps, ...bookOps, ...addOps]);
+    await assertInventoryInvariant(ev.id);
+  });
 });
