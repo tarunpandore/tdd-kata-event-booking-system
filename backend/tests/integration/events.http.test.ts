@@ -234,4 +234,43 @@ describe('Events HTTP endpoints (integration)', () => {
       });
     expect(reuseCode.status).toBe(409);
   });
+
+  it('POST /api/events/:id/add-seats enforces admin role, validates seats, and increments capacity', async () => {
+    const admin = await createAndLogin('admin', 'admin2@example.com');
+    const user = await createAndLogin('user', 'user2@example.com');
+
+    const created = await admin.agent
+      .post('/api/events')
+      .set('X-CSRF-Token', admin.csrfToken)
+      .send({
+        eventCode: 'ADD-HTTP-1',
+        name: 'Add Seats Event',
+        venue: 'Hall',
+        category: 'conference',
+        startsAt: futureIso(24),
+        ticketPrice: '200.00',
+        seatsAvailable: 20,
+      });
+    const eventId = created.body.id as string;
+
+    const forbidden = await user.agent
+      .post(`/api/events/${eventId}/add-seats`)
+      .set('X-CSRF-Token', user.csrfToken)
+      .send({ seats: 10 });
+    expect(forbidden.status).toBe(403);
+
+    const invalid = await admin.agent
+      .post(`/api/events/${eventId}/add-seats`)
+      .set('X-CSRF-Token', admin.csrfToken)
+      .send({ seats: 0 });
+    expect(invalid.status).toBe(400);
+
+    const ok = await admin.agent
+      .post(`/api/events/${eventId}/add-seats`)
+      .set('X-CSRF-Token', admin.csrfToken)
+      .send({ seats: 30 });
+    expect(ok.status).toBe(200);
+    expect(ok.body.totalSeats).toBe(50);
+    expect(ok.body.seatsAvailable).toBe(50);
+  });
 });

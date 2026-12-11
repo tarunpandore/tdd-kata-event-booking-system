@@ -164,4 +164,59 @@ describe('Bookings HTTP endpoints (integration)', () => {
       }),
     );
   });
+
+  it('POST /api/bookings/:id/cancel enforces ownership, CSRF, restores seats, and blocks double cancel', async () => {
+    const admin = await createAndLogin('admin', 'admin-c@example.com');
+    const owner = await createAndLogin('user', 'owner-c@example.com');
+    const other = await createAndLogin('user', 'other-c@example.com');
+
+    const evRes = await admin.agent
+      .post('/api/events')
+      .set('X-CSRF-Token', admin.csrfToken)
+      .send({
+        eventCode: 'CANCEL-HTTP-1',
+        name: 'Cancel Show',
+        venue: 'Arena',
+        category: 'concert',
+        startsAt: futureIso(24),
+        ticketPrice: '300.00',
+        seatsAvailable: 10,
+      });
+    const eventId = evRes.body.id as string;
+
+    const bookRes = await owner.agent
+      .post(`/api/events/${eventId}/book`)
+      .set('X-CSRF-Token', owner.csrfToken)
+      .send({ tickets: 4 });
+    const bookingId = bookRes.body.id as string;
+
+    const noCsrf = await owner.agent.post(`/api/bookings/${bookingId}/cancel`);
+    expect(noCsrf.status).toBe(403);
+
+    const nonOwner = await other.agent
+      .post(`/api/bookings/${bookingId}/cancel`)
+      .set('X-CSRF-Token', other.csrfToken);
+    expect(nonOwner.status).toBe(404);
+
+    const badUuid = await owner.agent
+      .post('/api/bookings/not-a-uuid/cancel')
+      .set('X-CSRF-Token', owner.csrfToken);
+    expect(badUuid.status).toBe(404);
+
+    const cancelOk = await owner.agent
+      .post(`/api/bookings/${bookingId}/cancel`)
+      .set('X-CSRF-Token', owner.csrfToken);
+    expect(cancelOk.status).toBe(200);
+    expect(cancelOk.body.status).toBe('cancelled');
+    expect(cancelOk.body.cancelledAt).not.toBeNull();
+
+    const eventsAfter = await owner.agent.get('/api/events');
+    expect(eventsAfter.body[0].seatsAvailable).toBe(10);
+
+    const doubleCancel = await owner.agent
+      .post(`/api/bookings/${bookingId}/cancel`)
+      .set('X-CSRF-Token', owner.csrfToken);
+    expect(doubleCancel.status).toBe(409);
+    expect(doubleCancel.body.error.code).toBe('ALREADY_CANCELLED');
+  });
 });
