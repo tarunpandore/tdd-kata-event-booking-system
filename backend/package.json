@@ -14,7 +14,8 @@
     "migrate:up": "node-pg-migrate up -m migrations --database-url-var MIGRATION_DATABASE_URL",
     "migrate:down": "node-pg-migrate down -m migrations --database-url-var MIGRATION_DATABASE_URL",
     "migrate:test": "node-pg-migrate up -m migrations --database-url-var TEST_DATABASE_URL",
-    "seed:admin": "tsx scripts/seed-admin.ts"
+    "seed:admin": "tsx scripts/seed-admin.ts",
+    "seed:demo": "tsx scripts/seed-demo.ts"
   },
   "dependencies": {
     "bcrypt": "^6.0.0",
