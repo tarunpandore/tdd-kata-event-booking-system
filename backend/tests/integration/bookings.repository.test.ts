@@ -97,6 +97,7 @@ describe('PgBookingRepository & bookings migration (integration)', () => {
       venue: ev.venue,
       category: ev.category,
       startsAt: ev.startsAt,
+      bookingOpensAt: null,
       ticketPrice: '900.00',
     });
 
