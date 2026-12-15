@@ -392,5 +392,19 @@ describe('Events HTTP endpoints (integration)', () => {
       });
     expect(toScheduledPut.status).toBe(200);
     expect(toScheduledPut.body.bookingOpensAt).toBe(new Date(opensAt).toISOString());
+
+    // add-seats and DELETE work on a coming-soon event (B4)
+    const addRes = await admin.agent
+      .post(`/api/events/${openRes.body.id}/add-seats`)
+      .set('X-CSRF-Token', admin.csrfToken)
+      .send({ seats: 25 });
+    expect(addRes.status).toBe(200);
+    expect(addRes.body.seatsAvailable).toBe(75);
+    expect(addRes.body.totalSeats).toBe(75);
+
+    const delSoon = await admin.agent
+      .delete(`/api/events/${openRes.body.id}`)
+      .set('X-CSRF-Token', admin.csrfToken);
+    expect(delSoon.status).toBe(204);
   });
 });
