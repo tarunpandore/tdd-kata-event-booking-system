@@ -104,6 +104,7 @@ export class PgBookingRepository implements BookingRepository {
          WHERE id = $1
            AND deleted_at IS NULL
            AND starts_at > clock_timestamp()
+           AND (booking_opens_at IS NULL OR booking_opens_at <= clock_timestamp())
            AND seats_available >= $2
          RETURNING ticket_price::text AS ticket_price`,
         [input.eventId, input.tickets],
@@ -114,9 +115,15 @@ export class PgBookingRepository implements BookingRepository {
         const diagRes = await client.query<{
           deleted_at: Date | null;
           started: boolean;
+          booking_opens_at: Date | null;
+          not_open: boolean;
           seats_available: number;
         }>(
-          `SELECT deleted_at, (starts_at <= clock_timestamp()) AS started, seats_available
+          `SELECT deleted_at,
+                  (starts_at <= clock_timestamp()) AS started,
+                  booking_opens_at,
+                  (booking_opens_at IS NOT NULL AND booking_opens_at > clock_timestamp()) AS not_open,
+                  seats_available
            FROM events
            WHERE id = $1`,
           [input.eventId],
@@ -127,6 +134,13 @@ export class PgBookingRepository implements BookingRepository {
         }
         if (diag.started) {
           throw new ConflictError('EVENT_STARTED', 'Cannot book an event that has already started');
+        }
+        if (diag.not_open && diag.booking_opens_at) {
+          throw new ConflictError(
+            'BOOKING_NOT_OPEN',
+            "Bookings for this event haven't opened yet.",
+            { bookingOpensAt: diag.booking_opens_at.toISOString() },
+          );
         }
         if (diag.seats_available === 0) {
           throw new ConflictError('SOLD_OUT', 'Event is sold out');
