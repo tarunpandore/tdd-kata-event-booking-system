@@ -104,6 +104,7 @@ describe('Events HTTP endpoints (integration)', () => {
         venue: 'Hall',
         category: 'conference',
         startsAt: futureIso(),
+        bookingOpensAt: null,
         ticketPrice: '100.00',
       });
     expect(u.status).toBe(403);
@@ -177,6 +178,7 @@ describe('Events HTTP endpoints (integration)', () => {
         venue: 'Stadium',
         category: 'concert',
         startsAt: futureIso(24),
+        bookingOpensAt: null,
         ticketPrice: '999.00',
         seatsAvailable: 1000,
       });
@@ -192,6 +194,7 @@ describe('Events HTTP endpoints (integration)', () => {
         venue: 'Stadium',
         category: 'concert',
         startsAt: futureIso(24),
+        bookingOpensAt: null,
         ticketPrice: '999.00',
       });
     expect(badId.status).toBe(404);
@@ -206,6 +209,7 @@ describe('Events HTTP endpoints (integration)', () => {
         venue: 'Mega Stadium',
         category: 'concert',
         startsAt: futureIso(36),
+        bookingOpensAt: null,
         ticketPrice: '1299.00',
       });
     expect(updated.status).toBe(200);
@@ -272,5 +276,121 @@ describe('Events HTTP endpoints (integration)', () => {
     expect(ok.status).toBe(200);
     expect(ok.body.totalSeats).toBe(50);
     expect(ok.body.seatsAvailable).toBe(50);
+  });
+
+  it('supports bookingOpensAt on POST/PUT/GET list/GET search and enforces required nullable key on PUT', async () => {
+    const admin = await createAndLogin('admin', 'admin@example.com');
+    const user = await createAndLogin('user', 'user@example.com');
+
+    const opensAt = futureIso(24);
+    const startsAt = futureIso(72);
+
+    // Create coming-soon event
+    const soonRes = await admin.agent
+      .post('/api/events')
+      .set('X-CSRF-Token', admin.csrfToken)
+      .send({
+        eventCode: 'SOON-1',
+        name: 'Coming Soon Show',
+        venue: 'Grand Hall',
+        category: 'concert',
+        startsAt,
+        bookingOpensAt: opensAt,
+        ticketPrice: '750.00',
+        seatsAvailable: 100,
+      });
+    expect(soonRes.status).toBe(201);
+    expect(soonRes.body.bookingOpensAt).toBe(new Date(opensAt).toISOString());
+
+    // Create open event (omitted bookingOpensAt -> null)
+    const openRes = await admin.agent
+      .post('/api/events')
+      .set('X-CSRF-Token', admin.csrfToken)
+      .send({
+        eventCode: 'OPEN-1',
+        name: 'Open Show',
+        venue: 'Grand Hall',
+        category: 'concert',
+        startsAt,
+        ticketPrice: '500.00',
+        seatsAvailable: 50,
+      });
+    expect(openRes.status).toBe(201);
+    expect(openRes.body.bookingOpensAt).toBeNull();
+
+    // Reject bookingOpensAt >= startsAt
+    const badCreate = await admin.agent
+      .post('/api/events')
+      .set('X-CSRF-Token', admin.csrfToken)
+      .send({
+        eventCode: 'BAD-OPEN',
+        name: 'Bad',
+        venue: 'Hall',
+        category: 'concert',
+        startsAt: opensAt,
+        bookingOpensAt: startsAt,
+        ticketPrice: '100.00',
+        seatsAvailable: 10,
+      });
+    expect(badCreate.status).toBe(400);
+    expect(badCreate.body.error.code).toBe('VALIDATION_ERROR');
+
+    // List and search include coming-soon events and AND-combine filters
+    const listRes = await user.agent.get('/api/events');
+    expect(listRes.status).toBe(200);
+    expect(listRes.body).toHaveLength(2);
+    const listedSoon = listRes.body.find((e: { eventCode: string }) => e.eventCode === 'SOON-1');
+    expect(listedSoon.bookingOpensAt).toBe(new Date(opensAt).toISOString());
+
+    const searchRes = await user.agent.get('/api/events/search?venue=Grand&minPrice=600');
+    expect(searchRes.status).toBe(200);
+    expect(searchRes.body.map((e: { eventCode: string }) => e.eventCode)).toEqual(['SOON-1']);
+
+    // PUT without bookingOpensAt key -> 400 VALIDATION_ERROR
+    const missingKeyPut = await admin.agent
+      .put(`/api/events/${soonRes.body.id}`)
+      .set('X-CSRF-Token', admin.csrfToken)
+      .send({
+        eventCode: 'SOON-1',
+        name: 'Coming Soon Show',
+        venue: 'Grand Hall',
+        category: 'concert',
+        startsAt,
+        ticketPrice: '750.00',
+      });
+    expect(missingKeyPut.status).toBe(400);
+    expect(missingKeyPut.body.error.code).toBe('VALIDATION_ERROR');
+
+    // PUT turns scheduled event into open (null)
+    const toOpenPut = await admin.agent
+      .put(`/api/events/${soonRes.body.id}`)
+      .set('X-CSRF-Token', admin.csrfToken)
+      .send({
+        eventCode: 'SOON-1',
+        name: 'Coming Soon Show',
+        venue: 'Grand Hall',
+        category: 'concert',
+        startsAt,
+        bookingOpensAt: null,
+        ticketPrice: '750.00',
+      });
+    expect(toOpenPut.status).toBe(200);
+    expect(toOpenPut.body.bookingOpensAt).toBeNull();
+
+    // PUT turns open event into scheduled
+    const toScheduledPut = await admin.agent
+      .put(`/api/events/${openRes.body.id}`)
+      .set('X-CSRF-Token', admin.csrfToken)
+      .send({
+        eventCode: 'OPEN-1',
+        name: 'Open Show',
+        venue: 'Grand Hall',
+        category: 'concert',
+        startsAt,
+        bookingOpensAt: opensAt,
+        ticketPrice: '500.00',
+      });
+    expect(toScheduledPut.status).toBe(200);
+    expect(toScheduledPut.body.bookingOpensAt).toBe(new Date(opensAt).toISOString());
   });
 });

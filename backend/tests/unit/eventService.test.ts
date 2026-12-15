@@ -16,6 +16,7 @@ function makeEvent(overrides: Partial<EventRecord> = {}): EventRecord {
     venue: 'Main Hall',
     category: 'conference',
     startsAt: new Date(Date.now() + 86_400_000),
+    bookingOpensAt: null,
     ticketPrice: '499.00',
     totalSeats: 100,
     seatsAvailable: 100,
@@ -157,6 +158,155 @@ describe('event schemas', () => {
     expect(ok.q).toBe('rock');
     expect(ok.category).toBe('concert');
   });
+
+  it('validates bookingOpensAt on createEventSchema (omitted, null, past, future, >= startsAt, bad format)', () => {
+    const laterIso = new Date(Date.now() + 172_800_000).toISOString();
+    const pastIso = new Date(Date.now() - 86_400_000).toISOString();
+
+    const omitted = createEventSchema.parse({
+      eventCode: 'OPEN-1',
+      name: 'Open Event',
+      venue: 'Hall',
+      category: 'concert',
+      startsAt: laterIso,
+      ticketPrice: '100.00',
+      seatsAvailable: 10,
+    });
+    expect(omitted.bookingOpensAt ?? null).toBeNull();
+
+    const explicitNull = createEventSchema.parse({
+      eventCode: 'OPEN-2',
+      name: 'Open Event',
+      venue: 'Hall',
+      category: 'concert',
+      startsAt: laterIso,
+      bookingOpensAt: null,
+      ticketPrice: '100.00',
+      seatsAvailable: 10,
+    });
+    expect(explicitNull.bookingOpensAt).toBeNull();
+
+    const futureOpen = createEventSchema.parse({
+      eventCode: 'SOON-1',
+      name: 'Soon Event',
+      venue: 'Hall',
+      category: 'concert',
+      startsAt: laterIso,
+      bookingOpensAt: futureIso,
+      ticketPrice: '100.00',
+      seatsAvailable: 10,
+    });
+    expect(futureOpen.bookingOpensAt).toBeInstanceOf(Date);
+
+    const pastOpen = createEventSchema.parse({
+      eventCode: 'PAST-OPEN',
+      name: 'Past Open',
+      venue: 'Hall',
+      category: 'concert',
+      startsAt: laterIso,
+      bookingOpensAt: pastIso,
+      ticketPrice: '100.00',
+      seatsAvailable: 10,
+    });
+    expect(pastOpen.bookingOpensAt).toBeInstanceOf(Date);
+
+    // Equal to startsAt -> rejected
+    expect(() =>
+      createEventSchema.parse({
+        eventCode: 'BAD-EQ',
+        name: 'Bad',
+        venue: 'Hall',
+        category: 'concert',
+        startsAt: futureIso,
+        bookingOpensAt: futureIso,
+        ticketPrice: '100.00',
+        seatsAvailable: 10,
+      }),
+    ).toThrow();
+
+    // After startsAt -> rejected
+    expect(() =>
+      createEventSchema.parse({
+        eventCode: 'BAD-AFTER',
+        name: 'Bad',
+        venue: 'Hall',
+        category: 'concert',
+        startsAt: futureIso,
+        bookingOpensAt: laterIso,
+        ticketPrice: '100.00',
+        seatsAvailable: 10,
+      }),
+    ).toThrow();
+
+    // Timezone-less string -> rejected
+    expect(() =>
+      createEventSchema.parse({
+        eventCode: 'BAD-TZ',
+        name: 'Bad',
+        venue: 'Hall',
+        category: 'concert',
+        startsAt: laterIso,
+        bookingOpensAt: '2026-12-20T10:00:00',
+        ticketPrice: '100.00',
+        seatsAvailable: 10,
+      }),
+    ).toThrow();
+
+    // Non-string -> rejected
+    expect(() =>
+      createEventSchema.parse({
+        eventCode: 'BAD-TYPE',
+        name: 'Bad',
+        venue: 'Hall',
+        category: 'concert',
+        startsAt: laterIso,
+        bookingOpensAt: 123456,
+        ticketPrice: '100.00',
+        seatsAvailable: 10,
+      }),
+    ).toThrow();
+  });
+
+  it('requires bookingOpensAt key (nullable) on updateEventSchema and rejects >= startsAt', () => {
+    const laterIso = new Date(Date.now() + 172_800_000).toISOString();
+
+    // Missing key -> rejected
+    expect(() =>
+      updateEventSchema.parse({
+        eventCode: 'CONF-2026',
+        name: 'Tech Conf',
+        venue: 'Main Hall',
+        category: 'conference',
+        startsAt: laterIso,
+        ticketPrice: '499.00',
+      }),
+    ).toThrow();
+
+    // Null accepted
+    const parsedNull = updateEventSchema.parse({
+      eventCode: 'CONF-2026',
+      name: 'Tech Conf',
+      venue: 'Main Hall',
+      category: 'conference',
+      startsAt: laterIso,
+      bookingOpensAt: null,
+      ticketPrice: '499.00',
+    });
+    expect(parsedNull.bookingOpensAt).toBeNull();
+
+    // >= startsAt rejected
+    expect(() =>
+      updateEventSchema.parse({
+        eventCode: 'CONF-2026',
+        name: 'Tech Conf',
+        venue: 'Main Hall',
+        category: 'conference',
+        startsAt: futureIso,
+        bookingOpensAt: laterIso,
+        ticketPrice: '499.00',
+      }),
+    ).toThrow();
+  });
 });
 
 describe('EventService', () => {
@@ -198,6 +348,7 @@ describe('EventService', () => {
       expect.objectContaining({
         seatsAvailable: 100,
         totalSeats: 100,
+        bookingOpensAt: null,
       }),
     );
     expect(res).toEqual(created);
@@ -214,6 +365,7 @@ describe('EventService', () => {
         venue: 'Main Hall',
         category: 'conference',
         startsAt: new Date(Date.now() - 10_000),
+        bookingOpensAt: null,
         ticketPrice: '499.00',
       }),
     ).rejects.toThrow(ValidationError);
@@ -234,6 +386,7 @@ describe('EventService', () => {
         venue: 'Main Hall',
         category: 'conference',
         startsAt: new Date(Date.now() + 86_400_000),
+        bookingOpensAt: null,
         ticketPrice: '499.00',
       }),
     ).rejects.toThrow(ConflictError);
