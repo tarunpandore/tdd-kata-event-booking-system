@@ -101,6 +101,7 @@ describe('PgEventRepository & events migration (integration)', () => {
         venue: 'V1',
         category: 'concert',
         startsAt: future(30),
+        bookingOpensAt: null,
         ticketPrice: '250.00',
       }),
     ).rejects.toThrow(ConflictError);
