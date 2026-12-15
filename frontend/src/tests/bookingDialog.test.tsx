@@ -155,4 +155,48 @@ describe('EventSheet booking dialog', () => {
     expect(screen.getByText('This event is sold out.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Confirm booking/i })).toBeDisabled();
   });
+
+  it('renders read-only EventSheet for coming-soon events with info banner and no stepper', () => {
+    const opensAt = new Date(Date.now() + 2 * 86_400_000).toISOString();
+    render(
+      <MemoryRouter>
+        <EventSheet
+          event={makeEvent({ bookingOpensAt: opensAt })}
+          onClose={vi.fn()}
+          onBookedOrRefresh={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText(/Bookings open on /i)).toBeInTheDocument();
+    expect(screen.queryByRole('spinbutton', { name: 'Number of tickets' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Confirm booking/i })).not.toBeInTheDocument();
+  });
+
+  it('handles 409 BOOKING_NOT_OPEN by showing opening date, refetching, and switching sheet to read-only', async () => {
+    const opensAt = new Date(Date.now() + 2 * 86_400_000).toISOString();
+    vi.spyOn(eventsApi, 'book').mockRejectedValue(
+      new ApiClientError(409, 'BOOKING_NOT_OPEN', "Bookings for this event haven't opened yet.", {
+        bookingOpensAt: opensAt,
+      }),
+    );
+    const onRefresh = vi.fn().mockResolvedValue(undefined);
+
+    render(
+      <MemoryRouter>
+        <EventSheet event={makeEvent({ bookingOpensAt: null })} onClose={vi.fn()} onBookedOrRefresh={onRefresh} />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Confirm booking/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        /Bookings for this event haven't opened yet\. Opens /i,
+      );
+    });
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('spinbutton', { name: 'Number of tickets' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Confirm booking/i })).not.toBeInTheDocument();
+  });
 });
