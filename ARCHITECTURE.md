@@ -88,13 +88,15 @@ CREATE TABLE events (
   event_code TEXT NOT NULL UNIQUE,               -- normalized; also covers soft-deleted rows
   name TEXT NOT NULL, venue TEXT NOT NULL, category TEXT NOT NULL,
   starts_at TIMESTAMPTZ NOT NULL,
+  booking_opens_at TIMESTAMPTZ NULL,
   ticket_price NUMERIC(10,2) NOT NULL CHECK (ticket_price >= 0),
   total_seats INTEGER NOT NULL CHECK (total_seats BETWEEN 1 AND 10000000),
   seats_available INTEGER NOT NULL,
   deleted_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  CHECK (seats_available >= 0 AND seats_available <= total_seats)
+  CHECK (seats_available >= 0 AND seats_available <= total_seats),
+  CHECK (booking_opens_at IS NULL OR booking_opens_at < starts_at)
 );
 CREATE INDEX events_upcoming_idx ON events (starts_at) WHERE deleted_at IS NULL;
 CREATE INDEX events_category_idx ON events (category);
@@ -137,14 +139,16 @@ BEGIN;
 UPDATE events
    SET seats_available = seats_available - $2, updated_at = now()
  WHERE id = $1 AND deleted_at IS NULL
-   AND starts_at > clock_timestamp() AND seats_available >= $2
+   AND starts_at > clock_timestamp()
+   AND (booking_opens_at IS NULL OR booking_opens_at <= clock_timestamp())
+   AND seats_available >= $2
 RETURNING ticket_price;                    -- price is the one actually reserved against
 -- (b) 1 row → insert using the returned price
 INSERT INTO bookings (user_id, event_id, tickets, unit_price, total_price, status, idempotency_key)
 VALUES ($3, $1, $2, $price, $price::numeric * $2, 'confirmed', $key) RETURNING *;
 COMMIT;
 ```
-- (a) returns 0 rows → diagnose in the **same** transaction with a plain `SELECT` and throw the specific error. Precedence: validation 400 → not found/deleted 404 → `EVENT_STARTED` → `SOLD_OUT` (seats = 0) → `INSUFFICIENT_SEATS`. Diagnosis is best-effort; the refusal itself is already atomic.
+- (a) returns 0 rows → diagnose in the **same** transaction with a plain `SELECT` and throw the specific error. Precedence: validation 400 → not found/deleted 404 → `EVENT_STARTED` → `BOOKING_NOT_OPEN` → `SOLD_OUT` (seats = 0) → `INSUFFICIENT_SEATS`. Diagnosis is best-effort; the refusal itself is already atomic.
 - Unique violation `23505` on `bookings_idem_uq` aborts the transaction (deduction rolls back). Then, in a new transaction, load the existing booking; same event and tickets → return it (200), otherwise `IDEMPOTENCY_KEY_REUSED` 422. A cheap pre-read for the key before the transaction handles the common retry.
 - Concurrent price change: admin `UPDATE`s the same row, so it serializes with (a). A booking uses either the old or new price in full, never a mix.
 
@@ -182,9 +186,9 @@ COMMIT;
 **Do not** fold the booking check into the `UPDATE`'s `WHERE` as a subquery: after a lock wait, READ COMMITTED does not re-read other tables with a new snapshot.
 
 ### 5.5 Update
-`PUT` is a full replacement of `event_code, name, venue, category, starts_at, ticket_price`; it never touches `seats_available`/`total_seats` (those keys are rejected with 400 pointing to `add-seats`).
+`PUT` is a full replacement of `event_code, name, venue, category, starts_at, booking_opens_at, ticket_price`; it never touches `seats_available`/`total_seats` (those keys are rejected with 400 pointing to `add-seats`).
 ```sql
-UPDATE events SET event_code=$2, name=$3, venue=$4, category=$5, starts_at=$6, ticket_price=$7, updated_at=now()
+UPDATE events SET event_code=$2, name=$3, venue=$4, category=$5, starts_at=$6, booking_opens_at=$7, ticket_price=$8, updated_at=now()
  WHERE id=$1 AND deleted_at IS NULL AND starts_at > clock_timestamp()   -- predicate on the existing row
 RETURNING *;
 ```
@@ -235,7 +239,7 @@ RETURNING *;
 - Auth tests cover: cookie attributes (`HttpOnly`, `SameSite`, `Secure` under production config, `Path`, `Max-Age`), missing/wrong/foreign-session CSRF token → 403, valid token → success, Bearer path exempt from CSRF, disallowed `Origin` → 403 on login and mutations, logout clears the cookie, `/auth/me` restores a session, rate limiter engages with a low limit when enabled.
 - **DB safety guard** (`tests/helpers/guard.ts`, run in global setup): the test process reads **only** `TEST_DATABASE_URL`; aborts unless host ∈ {`localhost`,`127.0.0.1`,`::1`} and database name ends with `_test`. `DATABASE_URL` is never loaded in `NODE_ENV=test`. Truncate/reset only after the guard passes.
 - Local test DB: `docker compose -f docker-compose.test.yml up -d`.
-- Past events in tests are inserted through SQL fixtures (the API rejects them).
+- Past events in tests are inserted through SQL fixtures (the API rejects them). Pre-sale / coming-soon cases (future `booking_opens_at`, past `booking_opens_at`, `NULL` `booking_opens_at`, paused sales after existing bookings, and `BOOKING_NOT_OPEN` precedence) are covered in unit, repository/HTTP integration, and concurrency suites.
 - Concurrency tests must be deterministic about outcome counts (e.g. capacity 5, 20 parallel single-ticket bookings → exactly 5 successes), not timing.
 
 ## 9. Frontend architecture
@@ -243,10 +247,10 @@ RETURNING *;
 - **Auth (E-7.5):** no token in any browser storage. `AuthContext` calls `GET /api/auth/me` on load to restore the session and obtain the CSRF token (kept in memory). `api/client.ts` sends `credentials: 'include'`, adds `X-CSRF-Token` to unsafe requests, normalizes the error shape, and on 401 clears auth state and redirects to `/login`. The login response's `token` field is ignored.
 - Dev: Vite proxies `/api` to the backend so the browser sees one origin; `VITE_API_BASE_URL=/api`. `http://localhost:5173` must be in `CORS_ORIGINS` for the origin guard.
 - Server state through TanStack Query; invalidate events and bookings after book/cancel/admin mutations.
-- Event card state derived by one pure function from `{seatsAvailable, startsAt, now}`: `available | sold_out | started` → drives the Book button (A-5.5).
-- Booking dialog: quantity bounded `1…seatsAvailable`, estimate display (INR), submit disabled in flight, `Idempotency-Key` generated per intent and regenerated on quantity change, inline server error, success confirmation with the server's total.
+- Event card state derived by one pure function `getBookingState({ seatsAvailable, startsAt, bookingOpensAt, now })` → `started | not_open | sold_out | available` (drives the Book button, A-5.5, E-9.11). Events page splits results into two sections: `"Coming soon"` (top, sorted by `bookingOpensAt` asc) and `"Open for booking"` (below, sorted by `startsAt` asc; sold-out stays here).
+- Booking dialog: quantity bounded `1…seatsAvailable`, estimate display (INR), submit disabled in flight, `Idempotency-Key` generated per intent and regenerated on quantity change, inline server error (including 409 `BOOKING_NOT_OPEN` transitioning to read-only), success confirmation with the server's total; coming-soon events open a read-only sheet with an info banner and no stepper.
 - My Bookings: Cancel shown only while `status = confirmed` and the event has not started; the server remains authoritative.
-- Admin UI: forms for create, full-replacement update, delete, and add seats; shows server validation errors.
+- Admin UI: forms for create, full-replacement update (including `"Open for booking immediately"` vs `"Schedule booking opening"`), delete, and add seats; shows server validation errors and `"Coming soon · opens <date>"` badge.
 - Responsive from 360 px; accessible labels and focus management in dialogs; visible loading/empty/error states.
 
 ## 10. Operations

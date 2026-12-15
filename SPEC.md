@@ -150,6 +150,21 @@ Unique ID, event code, name, venue, category (e.g. concert, conference, sports, 
 ### E-8 Out of scope
 `expectedUnitPrice` precondition, payments, refunds, email notifications, waitlists, admin cancellation of others' bookings, multi-currency, venue time zones, i18n, pagination (v1), password reset, email verification, refresh tokens.
 
+### E-9 Coming soon events
+| ID | Decision | Tier |
+|---|---|---|
+| E-9.1 | `events.booking_opens_at TIMESTAMPTZ NULL`. `NULL` means open immediately (preserves all current behavior and PDF-style requests that omit the field). | ESSENTIAL |
+| E-9.2 | DB constraint: `CHECK (booking_opens_at IS NULL OR booking_opens_at < starts_at)`. | ESSENTIAL |
+| E-9.3 | Booking is allowed only when `booking_opens_at IS NULL OR booking_opens_at <= clock_timestamp()` (database clock, same transaction/statement as the existing atomic seat `UPDATE`; predicate references only the event's own row, per E-1.4). No new locks, no new transaction steps. | ESSENTIAL |
+| E-9.4 | `POST /api/events`: `bookingOpensAt` optional (ISO-8601 with offset/`Z`, or `null`; omitted = `null`). `PUT /api/events/:id` (full replacement): the key `bookingOpensAt` is **required** but nullable (`null` = open immediately), so an omitted key never silently re-opens a scheduled event. | ESSENTIAL |
+| E-9.5 | Validation: `bookingOpensAt` must be strictly before `startsAt`. A value in the past is allowed (edit form re-sends existing past values). Timezone-less strings are rejected (same rule as `startsAt`). | ESSENTIAL |
+| E-9.6 | Moving `bookingOpensAt` into the future after bookings exist is allowed (pauses new sales; existing bookings stay valid and cancellable; cancellation never depends on `bookingOpensAt`). | RECOMMENDED |
+| E-9.7 | New error: HTTP 409, code `BOOKING_NOT_OPEN`, message `"Bookings for this event haven't opened yet."`, `details: { bookingOpensAt }` (ISO UTC). Diagnosis precedence in book flow: validation 400 → not found/deleted 404 → `EVENT_STARTED` → `BOOKING_NOT_OPEN` → `SOLD_OUT` → `INSUFFICIENT_SEATS`. Idempotent replay of an existing booking is still checked before all of this. | ESSENTIAL |
+| E-9.8 | `GET /api/events` and `GET /api/events/search` keep their meaning (`starts_at > now`, not deleted) and include coming-soon events with `bookingOpensAt` (`null` or ISO UTC string). No new endpoints or filter parameters. | ESSENTIAL |
+| E-9.9 | `add-seats`, `PUT`, and `DELETE` behave as before and work on coming-soon events. | ESSENTIAL |
+| E-9.10 | Event JSON gains only `bookingOpensAt`. No descriptions, images, notifications, "notify me", reminders, waitlists, or countdown timers. | ESSENTIAL |
+| E-9.11 | Client state function: `getBookingState({ seatsAvailable, startsAt, bookingOpensAt, now })` → `started \| not_open \| sold_out \| available` in that precedence (mirrors server). `"Few left"` remains a presentation overlay on `available`. Client time is only a display hint; the server decides. | ESSENTIAL |
+
 ---
 
 ## Part C — Decisions
@@ -181,6 +196,7 @@ Unique ID, event code, name, venue, category (e.g. concert, conference, sports, 
 | — | Postgres major version **17** (`17.12` verified on Supabase `event-booking-system`, V-1). |
 | U-18 | **Include** `token` in `POST /api/auth/login` response body alongside `user` and `csrfToken` (SPA ignores it). |
 | U-20 | Accept `GET /api/auth/me`, `POST /api/auth/logout`, and `GET /health`. |
+| — | **Coming soon events (E-9):** `booking_opens_at TIMESTAMPTZ NULL` (`NULL` = open immediately), `bookingOpensAt` optional on `POST /api/events`, required-nullable on `PUT /api/events/:id`, strictly `< startsAt`, past values allowed, moving into future pauses new sales while keeping existing bookings cancellable, 409 `BOOKING_NOT_OPEN` with `{ bookingOpensAt }` between `EVENT_STARTED` and `SOLD_OUT`. |
 
 ### C.2 Still open or needing verification
 | ID | Item | Default until confirmed |
@@ -197,9 +213,9 @@ All routes are under `/api` except `/health`. IDs are UUIDs (malformed ID → 40
 **Authentication transport:** cookie (browser) or `Authorization: Bearer <jwt>` (non-browser). Unsafe requests authenticated by cookie must send `X-CSRF-Token`. `POST …/book` accepts optional `Idempotency-Key` (8–128 chars).
 
 **Resources**
-- Event: `id, eventCode, name, venue, category, startsAt, ticketPrice, seatsAvailable, totalSeats`
-- Create body: `eventCode, name, venue, category, startsAt, ticketPrice, seatsAvailable` (initial inventory, ≥ 1; sets both `totalSeats` and `seatsAvailable`)
-- Update (`PUT`) body: `eventCode, name, venue, category, startsAt, ticketPrice`, all required
+- Event: `id, eventCode, name, venue, category, startsAt, bookingOpensAt, ticketPrice, seatsAvailable, totalSeats`
+- Create body: `eventCode, name, venue, category, startsAt, ticketPrice, seatsAvailable` (initial inventory, ≥ 1; sets both `totalSeats` and `seatsAvailable`), plus optional `bookingOpensAt` (ISO-8601 with offset/`Z` or `null`)
+- Update (`PUT`) body: `eventCode, name, venue, category, startsAt, bookingOpensAt, ticketPrice`, all required (`bookingOpensAt` nullable)
 - Booking: `id, eventId, tickets, unitPrice, totalPrice, status, bookedAt, cancelledAt`; `GET /bookings/me` also embeds `event: { eventCode, name, venue, startsAt, deleted }`
 
 | Endpoint | Success | Errors (code → status) |
@@ -213,13 +229,15 @@ All routes are under `/api` except `/health`. IDs are UUIDs (malformed ID → 40
 | `POST /api/events` | 201 event | 400, 401, `FORBIDDEN` 403, `CSRF_INVALID` 403, `EVENT_CODE_EXISTS` 409 |
 | `PUT /api/events/:id` | 200 event | 400, 401, 403, `NOT_FOUND` 404, `EVENT_STARTED` 409, `EVENT_CODE_EXISTS` 409 |
 | `DELETE /api/events/:id` | 204 | 401, 403, 404, `EVENT_HAS_ACTIVE_BOOKINGS` 409 |
-| `POST /api/events/:id/book` | 201 booking (200 on idempotent replay) | `INVALID_TICKET_COUNT` 400, 401, `CSRF_INVALID` 403, 404, `EVENT_STARTED` / `SOLD_OUT` / `INSUFFICIENT_SEATS` 409, `IDEMPOTENCY_KEY_REUSED` 422 |
+| `POST /api/events/:id/book` | 201 booking (200 on idempotent replay) | `INVALID_TICKET_COUNT` 400, 401, `CSRF_INVALID` 403, 404, `EVENT_STARTED` / `BOOKING_NOT_OPEN` / `SOLD_OUT` / `INSUFFICIENT_SEATS` 409, `IDEMPOTENCY_KEY_REUSED` 422 |
 | `POST /api/events/:id/add-seats` | 200 event | `VALIDATION_ERROR` 400 (integer 1–100000), `SEAT_LIMIT_EXCEEDED` 400, 401, 403, 404, `EVENT_STARTED` 409 |
 | `GET /api/bookings/me` | 200 array (includes cancelled and deleted events) | 401 |
 | `POST /api/bookings/:id/cancel` | 200 booking | 401, 403 CSRF, `NOT_FOUND` 404 (missing or not owner), `ALREADY_CANCELLED` 409, `CANCELLATION_CLOSED` 409 |
 | `GET /health` | 200, no DB detail | — |
 
 Route `/api/events/search` must be registered **before** `/api/events/:id`.
+
+**Book error precedence (after idempotent replay check):** validation 400 (`INVALID_TICKET_COUNT`) → not found/deleted 404 → `EVENT_STARTED` 409 → `BOOKING_NOT_OPEN` 409 → `SOLD_OUT` 409 → `INSUFFICIENT_SEATS` 409.
 
 ## Traceability rule
 Every `BR-*` and every ESSENTIAL `E-*` item must map to at least one named test in `docs/TRACEABILITY.md`.

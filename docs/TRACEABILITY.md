@@ -34,3 +34,9 @@ Maps each requirement to the tests that prove it. Update in the same commit that
 | E-7.2 Booking dialog (quantity, estimate, duplicate-submit, errors) | Frontend | `frontend/src/tests/bookingDialog.test.tsx` (stepper, estimate, in-flight disable, 409, retry) |
 | E-7.3/E-7.4 UI reflects but never enforces server rules | Frontend | `frontend/src/tests/lib.test.ts` (`getEventAvailability`), `bookingDialog.test.tsx` (server total) |
 | E-7.5 No token in browser storage; CSRF header sent | Frontend | `frontend/src/tests/apiClient.test.ts` (`credentials: include`, `X-CSRF-Token`, 401 handler) |
+| E-9.1/E-9.2 `booking_opens_at` column + `CHECK (< starts_at)` | Integration | `events.repository.test.ts` (migration & constraint checks) |
+| E-9.3/E-9.7 Booking opening enforcement, `BOOKING_NOT_OPEN` 409, precedence | Unit, Integration & Concurrency | `bookingService.test.ts`, `bookings.repository.test.ts`, `bookings.http.test.ts`, `bookings.concurrency.test.ts` |
+| E-9.4/E-9.5 `bookingOpensAt` validation on create/update | Unit & Integration | `eventService.test.ts`, `events.repository.test.ts`, `events.http.test.ts` |
+| E-9.6/E-9.8/E-9.9 Pause via future `bookingOpensAt`, list/search, add-seats/delete/cancel unaffected | Integration | `events.http.test.ts`, `bookings.http.test.ts`, `bookings.repository.test.ts` |
+| E-9.11 Client `getBookingState`, sectioned events, coming-soon card/sheet, 409 `BOOKING_NOT_OPEN`, admin form | Frontend | `frontend/src/tests/lib.test.ts`, `frontend/src/tests/eventsComingSoon.test.tsx`, `frontend/src/tests/bookingDialog.test.tsx`, `frontend/src/tests/adminEventForm.test.tsx` |
+| Demo seed script (`seedDemoEvents`) | Integration | `backend/tests/integration/seedDemo.test.ts` |

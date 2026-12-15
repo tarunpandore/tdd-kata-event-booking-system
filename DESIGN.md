@@ -22,7 +22,7 @@ If this file ever conflicts with those, **they win** and this file must be corre
 | **Distinctive but quiet** | A ticket-stub visual identity with strong typography; no decorative motion that competes with reading prices and dates. |
 
 ### 1.1 Scope guardrails (must not appear in any screen)
-Seat maps, seat pickers, per-seat or dot-grid visuals · hold/reservation timers · live viewer or "N people booking now" indicators · real-time or polling availability, animated live counters · waitlists · payments, checkout, card forms, promo codes, refunds, "paid" wording · email/SMS/push notifications or "confirmation email sent" claims · QR codes, barcodes, e-ticket/PDF downloads · favorites, sharing, reviews, social features · event images, galleries, descriptions, maps/directions, add-to-calendar · password reset, "forgot password", email verification, profile editing · admin analytics, revenue, attendee lists, admin cancellation of others' bookings · past-event archive · pagination, "load more", infinite scroll (v1) · dark mode and i18n (out of scope for v1).
+Seat maps, seat pickers, per-seat or dot-grid visuals · hold/reservation timers · live countdown timers (static relative text computed at render is fine) · "notify me" / reminders / waitlists · live viewer or "N people booking now" indicators · real-time or polling availability, animated live counters · payments, checkout, card forms, promo codes, refunds, "paid" wording · email/SMS/push notifications or "confirmation email sent" claims · QR codes, barcodes, e-ticket/PDF downloads · favorites, sharing, reviews, social features · event images, galleries, descriptions, maps/directions, add-to-calendar · password reset, "forgot password", email verification, profile editing · admin analytics, revenue, attendee lists, admin cancellation of others' bookings · past-event archive · pagination, "load more", infinite scroll (v1) · dark mode and i18n (out of scope for v1).
 
 ---
 
@@ -151,16 +151,16 @@ Visible 2 px `brand-600` focus ring (offset 2). Dialogs/sheets: focus trap, Esc 
 |---|---|---|---|
 | **AppShell** | Top bar, nav, content, toast region | mobile/desktop | `AuthContext` |
 | **TopBar / BottomTabBar / AccountMenu** | Navigation | role-aware items; active; menu open | role from `/auth/me` |
-| **EventCard** | Stub card in the grid | `available`, `few-left`, `sold-out`, `started`; loading skeleton; hover/focus | Event |
+| **EventCard** | Stub card in the grid | `available`, `few-left`, `sold-out`, `started`, `not_open` (coming soon); loading skeleton; hover/focus | Event |
 | **PosterBand** | Category-colored band with date numerals | per category color | `startsAt`, `category` |
 | **CategoryTag** | Category pill | known/fallback color | `category` |
 | **AvailabilityMeter** | **Continuous** progress bar + text `N of T tickets left` | normal, few-left (warning), sold-out (empty + label) | `seatsAvailable`, `totalSeats` |
-| **StatusBadge** | `Confirmed`, `Cancelled`, `Sold out`, `Event started`, `Few left`, `Event removed`, `Past event` | color + icon + text | derived |
+| **StatusBadge** | `Confirmed`, `Cancelled`, `Sold out`, `Event started`, `Few left`, `Coming soon`, `Event removed`, `Past event` | color + icon + text (Coming soon uses `brand-50`/`brand-600` tint) | derived |
 | **PriceTag** | Marigold price flag; "Free" | default/free | `ticketPrice` |
 | **SearchBar** | Name search (maps to `name`) | empty, typing (300 ms debounce), clearable | `GET /api/events/search` |
 | **FilterPanel** | Venue, category chips, date range, price range | desktop: inline row/popover; mobile: bottom-sheet drawer with Apply/Reset; invalid state | search params |
 | **FilterChips** | Active filter summary, each removable, "Clear all" | | |
-| **EventSheet** | Details + ticket selection + confirmation | desktop: centered 2-column dialog (max 880 px); mobile: full-height bottom sheet with sticky footer CTA; states: select, submitting, success, error, ambiguous-failure | Event, `POST …/book` |
+| **EventSheet** | Details + ticket selection + confirmation | desktop: centered 2-column dialog (max 880 px); mobile: full-height bottom sheet with sticky footer CTA; states: select, submitting, success, error, ambiguous-failure, read-only (`not_open` / `sold_out` / `started`) | Event, `POST …/book` |
 | **QuantityStepper** | − / numeric input / + , bounded `1…seatsAvailable` | default, at-min, at-max, invalid typed value, locked (after ambiguous failure), disabled | local |
 | **PriceSummary** | `₹price × N` and **Estimated total** (labeled estimate) | estimating, "Free" | derived |
 | **BookingCard** | Stub for a booking | confirmed-upcoming, confirmed-past, cancelled, event-removed | Booking |
@@ -176,7 +176,7 @@ Visible 2 px `brand-600` focus ring (offset 2). Dialogs/sheets: focus trap, Esc 
 | **AddCapacityDialog** | Increase capacity | default, preview, pending, error | `POST …/add-seats` |
 | **NotFound / NotAuthorized** | Route fallbacks | | |
 
-**Single availability function (AGENTS §9):** every component derives state from `{seatsAvailable, startsAt, now}` → `available | sold_out | started`. "Few left" is a *presentation* overlay on `available` (G5).
+**Single availability function (AGENTS §9, E-9.11):** every component derives state from `getBookingState({ seatsAvailable, startsAt, bookingOpensAt, now })` → `started | not_open | sold_out | available` (evaluated in that precedence). "Few left" is a *presentation* overlay on `available` (G5).
 
 ---
 
@@ -202,9 +202,12 @@ Full-screen `paper` background, centered wordmark with subtle pulse, shown only 
 - **Header block:** H1 "Upcoming events", result count, and the search/filter area.
 - **Controls:** SearchBar (name) always visible; FilterPanel: venue (text), category chips (the four suggestions + any categories present in the loaded list), date range (from/to; pickers min = today), price range (min/max ₹). Desktop: filter row under the search bar; mobile: "Filters" button (with active count) opens a bottom-sheet drawer with Reset/Apply. Active filters appear as removable chips + "Clear all".
 - **Data:** no filters → `GET /api/events`. Any filter → `GET /api/events/search` with `name, venue, category, from, to, minPrice, maxPrice` (AND-combined). Dates convert to inclusive ISO timestamps with offset (start of `from` day, end of `to` day, local). Client-side pre-validation mirrors server 400s (`from > to`, `minPrice > maxPrice`).
-- **Grid:** EventCards, 1 col (mobile) / 2 (md) / 3 (lg+). Display order: ascending by `startsAt` (G3). Optional light month dividers (derived).
-- **EventCard content:** PosterBand (day numeral/month/weekday), CategoryTag, event name (2-line clamp), venue (1 line), time with zone, PriceTag, AvailabilityMeter + text, event code (mono, caption), primary button.
-- **Primary button logic (A-5.5):** `available`/`few-left` → **"Book tickets"** (opens EventSheet). `sold_out` → disabled **"Sold out"**. `started` → disabled **"Event started"**. Whole card is also a secondary target to open the Sheet for details; for sold-out/started cards the Sheet opens read-only with the booking area disabled.
+- **Sections & Grid:** Events are split into two sections (section titles stored in one constants file):
+  1. **"Coming soon"** (top, with count): events in `not_open` state, sorted by `bookingOpensAt` ascending. Hidden when empty.
+  2. **"Open for booking"** (below, with count): events in `available` or `sold_out` state, sorted by `startsAt` ascending (sold-out events stay here). Hidden when both sections are empty; when "Coming soon" has events and "Open for booking" is empty, show `"Nothing is on sale yet. Check back when bookings open."` under "Open for booking".
+  Grid inside each section: EventCards, 1 col (mobile) / 2 (md) / 3 (lg+).
+- **EventCard content:** PosterBand (day numeral/month/weekday), CategoryTag, event name (2-line clamp), venue (1 line), time with zone, PriceTag, AvailabilityMeter + text (or plain text `"N tickets"` with no availability meter for coming-soon), `"Bookings open <date/time with zone>"` row (coming-soon only), event code (mono, caption), primary button.
+- **Primary button logic (A-5.5, E-9.11):** `available`/`few-left` → **"Book tickets"** (opens EventSheet). `not_open` → disabled **"Opens <short date>"** (e.g. `"Opens 20 Dec"`). `sold_out` → disabled **"Sold out"**. `started` → disabled **"Event started"**. Whole card is also a secondary target to open the Sheet for details; for coming-soon/sold-out/started cards the Sheet opens read-only with the booking area disabled.
 - **States:**
   - *Loading:* 6 skeleton cards (+ disabled search bar).
   - *Empty (no upcoming events at all):* glyph + "No upcoming events yet" + "Check back soon." (admins also see "Create an event" → `/admin/events`).
@@ -219,10 +222,10 @@ There is **no event-detail endpoint or route** (G1). The Sheet is populated from
 - **Right / bottom (selection):** QuantityStepper (default 1, bounded `1…seatsAvailable`), PriceSummary (`₹price × N` → **Estimated total**, with helper "Final total is confirmed when you book."), primary **"Confirm booking · ₹X"** (or "Confirm booking" if Free).
 - **Submit:** `POST /api/events/:id/book` `{ tickets }` with a fresh `Idempotency-Key` per intent, regenerated when quantity changes. Button disabled + spinner label "Booking…"; Esc/backdrop/close disabled while pending.
 - **States:**
-  - *Select (default)*; *invalid quantity* (typed 0, decimal, > available → inline "Choose between 1 and N tickets"; button disabled; never sent); *sold-out/started* (stepper and CTA disabled, message "This event is sold out" / "This event has already started").
+  - *Select (default)*; *invalid quantity* (typed 0, decimal, > available → inline "Choose between 1 and N tickets"; button disabled; never sent); *coming-soon (`not_open`)* (read-only variant: info banner `"Bookings open on <date/time with zone>"`, no quantity stepper, no confirm button, disabled `"Opens <short date>"` indicator); *sold-out/started* (stepper and CTA disabled, message "This event is sold out" / "This event has already started").
   - *Submitting*; *Success* (below); *Idempotent replay (200)* renders the same success.
   - *Ambiguous failure* (no response / timeout / 5xx): Banner "We couldn't confirm whether your booking went through." with **Try again** (same key) and **Check My Bookings**; the stepper is **locked** so the key cannot change and cause a duplicate.
-  - *Server rejections (409 EVENT_STARTED / SOLD_OUT / INSUFFICIENT_SEATS):* inline banner with the §9 copy, list refetched, meter and stepper max update, selection clamps to the new maximum, CTA re-enabled only if still bookable.
+  - *Server rejections (409 EVENT_STARTED / BOOKING_NOT_OPEN / SOLD_OUT / INSUFFICIENT_SEATS):* inline banner with the §9 copy, list refetched; on `BOOKING_NOT_OPEN` show the opening date from `details.bookingOpensAt` and keep the user in the sheet in read-only state; on `SOLD_OUT` / `INSUFFICIENT_SEATS` meter and stepper max update, selection clamps to the new maximum, CTA re-enabled only if still bookable.
   - *404 NOT_FOUND* (event removed): banner "This event is no longer available." → close returns to list (refetched).
   - *400 INVALID_TICKET_COUNT*, *401*, *403 CSRF_INVALID*, *422 IDEMPOTENCY_KEY_REUSED* (shown as generic "Something went wrong. Please try again.", new key), *503* ("Busy right now. Please try again in a moment."): per §9.
 - **Success view (booking confirmation), inside the same Sheet:** animated check (reduced-motion safe), "You're booked!", stub-style summary: event name, date/time, venue, tickets × N, price per ticket, **server `totalPrice`**, status **Confirmed**, booked-at, booking ref (G10). If server total ≠ shown estimate: info note "The price changed since you opened this event. Your total is ₹X." Buttons: **View my bookings** (→ `/bookings`, primary) and **Keep browsing** (closes, list already refreshed). Must **not** claim an email was sent.
@@ -238,15 +241,15 @@ There is **no event-detail endpoint or route** (G1). The Sheet is populated from
 
 ### P7 Manage events `/admin/events` (admin)
 - **Header:** H1 "Manage events", primary **New event** button (opens EventForm drawer in create mode), and the same SearchBar (name) optional. Data: `GET /api/events` (upcoming only; admins cannot see past or deleted events, G7).
-- **Desktop table (≥ md):** columns: Event (name + mono code + category tag), Date & time, Venue, Price, Capacity (`sold` = `totalSeats − seatsAvailable` derived, meter + `sold / total`), Actions (**Edit**, **Add capacity**, **Delete**). **Mobile:** AdminEventCards with the same fields and an actions menu.
+- **Desktop table (≥ md):** columns: Event (name + mono code + category tag + `"Coming soon · opens <date>"` badge when `not_open`), Date & time, Venue, Price, Capacity (`sold` = `totalSeats − seatsAvailable` derived, meter + `sold / total`), Actions (**Edit**, **Add capacity**, **Delete**). **Mobile:** AdminEventCards with the same fields and an actions menu.
 - **Delete affordance:** if derived `sold > 0`, Delete is shown disabled with tooltip "Events with bookings can't be deleted." (UI hint only; the server decides, and 409 is still handled).
 - **States:** *Loading* skeleton rows; *Empty* "No upcoming events. Create your first event." + New event; *Error* + Retry; *Row busy* while an action is pending; *Success toasts*: "Event created", "Event updated", "Capacity added", "Event deleted".
 - **No analytics, revenue, attendee list, or booking management** (G7).
 
 ### P8 Event Form drawer (create / edit)
-Desktop: right drawer 520 px with live **preview EventCard** beneath/beside (optional, ≥ lg); mobile: full-screen sheet with sticky footer actions. Sections: **Basics** (Event code, Name, Category combobox with the four suggestions + free text) · **Venue & time** (Venue, Date, Time → one ISO timestamp with offset, local zone shown) · **Pricing** (Ticket price in ₹) · **Inventory** (*create only*: "Tickets available at launch" → `seatsAvailable`).
-- **Create** → `POST /api/events`; **Edit** → `PUT /api/events/:id` as **full replacement** (all six detail fields required, pre-filled). In edit mode Inventory is a **read-only summary** (`seatsAvailable` of `totalSeats`) with the helper "Ticket counts change through Add capacity" and a button that opens P9.
-- **Client validation (mirrors server):** code trimmed/auto-uppercased, 3–32 of `A-Z 0-9 - _`; name, venue, category required (max lengths not specified, G13); price ≥ 0, ≤ 2 decimals, ≤ 99,999,999.99; start must be in the future; `seatsAvailable` integer ≥ 1 (≤ 10,000,000).
+Desktop: right drawer 520 px with live **preview EventCard** beneath/beside (optional, ≥ lg); mobile: full-screen sheet with sticky footer actions. Sections: **Basics** (Event code, Name, Category combobox with the four suggestions + free text) · **Venue & time** (Venue, Date, Time → one ISO timestamp with offset, local zone shown) · **Booking opening** (`"Open for booking immediately"` toggle — default on in create — vs `"Schedule booking opening"` date + time in local zone) · **Pricing** (Ticket price in ₹) · **Inventory** (*create only*: "Tickets available at launch" → `seatsAvailable`).
+- **Create** → `POST /api/events` (sends `bookingOpensAt` only when scheduled); **Edit** → `PUT /api/events/:id` as **full replacement** (all detail fields required, pre-filled; `bookingOpensAt` ALWAYS sent as `null` or ISO). In edit mode Inventory is a **read-only summary** (`seatsAvailable` of `totalSeats`) with the helper "Ticket counts change through Add capacity" and a button that opens P9.
+- **Client validation (mirrors server):** code trimmed/auto-uppercased, 3–32 of `A-Z 0-9 - _`; name, venue, category required (max lengths not specified, G13); price ≥ 0, ≤ 2 decimals, ≤ 99,999,999.99; start must be in the future; when scheduled, `bookingOpensAt` must be strictly before `startsAt` (past values allowed); `seatsAvailable` integer ≥ 1 (≤ 10,000,000).
 - **Edit notices:** when `sold > 0`: info banner "Existing bookings keep the price they paid. Attendees aren't notified of changes." (true by price snapshot and the no-notification scope).
 - **States:** *pristine*; *dirty* (closing prompts discard confirmation); *submitting* (fields read-only, button spinner); *field errors*; *409 EVENT_CODE_EXISTS* (error on code field); *400 VALIDATION_ERROR* (map `details` or banner, G8); *409 EVENT_STARTED* (banner "This event has already started and can't be edited."; form locked); *404* (banner "This event no longer exists."; Close refetches); *403/401/CSRF/5xx* generic. Success closes the drawer, refetches, toasts.
 
@@ -327,7 +330,7 @@ Account menu → **Sign out** *(POST /api/auth/logout → 204)* → clear in-mem
 | Sign out | `POST /api/auth/logout` | Clear state; Login | 403 CSRF/origin (still clear local state) |
 | Load events | `GET /api/events` | Grid | 401, network/5xx |
 | Search/filter | `GET /api/events/search` | Filtered grid | 400, 401, network |
-| Book | `POST /api/events/:id/book` | Success view; list/bookings invalidated | 400 INVALID_TICKET_COUNT, 401, 403 CSRF, 404, 409 ×3, 422, 5xx/503 |
+| Book | `POST /api/events/:id/book` | Success view; list/bookings invalidated | 400 INVALID_TICKET_COUNT, 401, 403 CSRF, 404, 409 ×4 (+ BOOKING_NOT_OPEN), 422, 5xx/503 |
 | Load bookings | `GET /api/bookings/me` | Tabs/cards | 401, network |
 | Cancel booking | `POST /api/bookings/:id/cancel` | Toast; card to Cancelled | 401, 403, 404, 409 ×2, network |
 | Create event | `POST /api/events` | Drawer closes; toast; refetch | 400, 401, 403, 409 EVENT_CODE_EXISTS |
@@ -355,6 +358,7 @@ Every mutating request: `credentials: 'include'`, `X-CSRF-Token`; submit control
 | `EMAIL_EXISTS` 409 | Email field | "An account with this email already exists." + Sign in link | Sign in |
 | `EVENT_CODE_EXISTS` 409 | Code field | "That event code is already in use." | Change code |
 | `EVENT_STARTED` 409 | Sheet / form / dialog | "This event has already started." | Close |
+| `BOOKING_NOT_OPEN` 409 | Sheet | "Bookings for this event haven't opened yet. Opens {date/time with zone}." | Refetch, read-only |
 | `SOLD_OUT` 409 | Sheet | "Sorry, this event just sold out." | Back to events |
 | `INSUFFICIENT_SEATS` 409 | Sheet | "Only {N} tickets are left. We've updated your selection." | Re-confirm |
 | `ALREADY_CANCELLED` 409 | Bookings dialog | "This booking was already cancelled." | Refetch |
@@ -392,12 +396,12 @@ Rules: no horizontal page scroll at 360 px; tables scroll only inside their cont
 | 1 | Splash | M | loading, retry |
 | 2 | Login | M, D | idle, validation, pending, invalid credentials, rate limited, post-register banner |
 | 3 | Register | M, D | idle, validation, email exists |
-| 4 | Events (browse) | M, D | loaded, loading, empty, no-results, error |
+| 4 | Events (browse) | M, D | loaded (Coming soon + Open for booking), loading, empty, empty open-for-booking, no-results, error |
 | 5 | Filters (drawer/row) | M, D | closed, open, active chips, invalid range |
 | 6 | Event Sheet: select | M, D | available, few left, invalid qty |
-| 7 | Event Sheet: submitting / error | M, D | pending, sold out, insufficient, ambiguous failure |
+| 7 | Event Sheet: submitting / error | M, D | pending, booking not open, sold out, insufficient, ambiguous failure |
 | 8 | Event Sheet: success | M, D | confirmation |
-| 9 | Event Sheet: sold out / started (read-only) | M | disabled |
+| 9 | Event Sheet: coming soon / sold out / started (read-only) | M | disabled / info banner |
 | 10 | My Bookings | M, D | upcoming, past, cancelled, empty, loading |
 | 11 | Cancel confirm dialog | M, D | default, pending, error |
 | 12 | Manage events | M, D | table/cards, empty, loading, delete hint |
