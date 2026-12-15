@@ -219,4 +219,46 @@ describe('Bookings HTTP endpoints (integration)', () => {
     expect(doubleCancel.status).toBe(409);
     expect(doubleCancel.body.error.code).toBe('ALREADY_CANCELLED');
   });
+
+  it('returns 409 BOOKING_NOT_OPEN with bookingOpensAt details when booking before opening, and 400 first for invalid tickets', async () => {
+    const admin = await createAndLogin('admin', 'admin-soon@example.com');
+    const user = await createAndLogin('user', 'user-soon@example.com');
+
+    const opensAt = futureIso(24);
+    const evRes = await admin.agent
+      .post('/api/events')
+      .set('X-CSRF-Token', admin.csrfToken)
+      .send({
+        eventCode: 'SOON-HTTP-1',
+        name: 'Soon HTTP Show',
+        venue: 'Arena',
+        category: 'concert',
+        startsAt: futureIso(72),
+        bookingOpensAt: opensAt,
+        ticketPrice: '500.00',
+        seatsAvailable: 10,
+      });
+    const eventId = evRes.body.id as string;
+
+    // Invalid ticket count still 400 first
+    const badQty = await user.agent
+      .post(`/api/events/${eventId}/book`)
+      .set('X-CSRF-Token', user.csrfToken)
+      .send({ tickets: 0 });
+    expect(badQty.status).toBe(400);
+    expect(badQty.body.error.code).toBe('INVALID_TICKET_COUNT');
+
+    // Coming-soon booking -> 409 BOOKING_NOT_OPEN
+    const notOpen = await user.agent
+      .post(`/api/events/${eventId}/book`)
+      .set('X-CSRF-Token', user.csrfToken)
+      .send({ tickets: 2 });
+    expect(notOpen.status).toBe(409);
+    expect(notOpen.body.error.code).toBe('BOOKING_NOT_OPEN');
+    expect(notOpen.body.error.message).toBe("Bookings for this event haven't opened yet.");
+    expect(notOpen.body.error.details).toEqual({ bookingOpensAt: new Date(opensAt).toISOString() });
+
+    const listAfter = await user.agent.get('/api/events');
+    expect(listAfter.body[0].seatsAvailable).toBe(10);
+  });
 });

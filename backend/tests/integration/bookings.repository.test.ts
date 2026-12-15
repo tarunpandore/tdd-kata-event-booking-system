@@ -243,4 +243,104 @@ describe('PgBookingRepository & bookings migration (integration)', () => {
     await pool.query(`UPDATE events SET starts_at = now() - interval '1 minute' WHERE id = $1`, [ev.id]);
     await expect(bookingRepo.cancel(lateBooking.booking.id, owner.id)).rejects.toThrow(ConflictError);
   });
+
+  it('enforces booking_opens_at, diagnosis precedence, pause-with-existing-bookings, and idempotent replay', async () => {
+    const user = await seedUser('soon-buyer@example.com');
+    const opensFuture = new Date(Date.now() + 2 * 3_600_000);
+    const startsFuture = new Date(Date.now() + 24 * 3_600_000);
+
+    // 1. Coming-soon event -> 409 BOOKING_NOT_OPEN, seats unchanged, no booking row
+    const soonEv = await eventRepo.create({
+      eventCode: 'SOON-BOOK',
+      name: 'Soon Show',
+      venue: 'Hall',
+      category: 'concert',
+      startsAt: startsFuture,
+      bookingOpensAt: opensFuture,
+      ticketPrice: '400.00',
+      totalSeats: 10,
+      seatsAvailable: 10,
+    });
+
+    await expect(
+      bookingRepo.book({ userId: user.id, eventId: soonEv.id, tickets: 2 }),
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'BOOKING_NOT_OPEN',
+      message: "Bookings for this event haven't opened yet.",
+      details: { bookingOpensAt: opensFuture.toISOString() },
+    });
+
+    const evCheck = await pool.query<{ seats_available: number }>(
+      `SELECT seats_available FROM events WHERE id = $1`,
+      [soonEv.id],
+    );
+    expect(evCheck.rows[0]?.seats_available).toBe(10);
+    const bookingCount = await pool.query<{ count: string }>(
+      `SELECT count(*)::text AS count FROM bookings WHERE event_id = $1`,
+      [soonEv.id],
+    );
+    expect(bookingCount.rows[0]?.count).toBe('0');
+
+    // Precedence: BOOKING_NOT_OPEN beats SOLD_OUT and INSUFFICIENT_SEATS
+    await pool.query(`UPDATE events SET seats_available = 0 WHERE id = $1`, [soonEv.id]);
+    await expect(
+      bookingRepo.book({ userId: user.id, eventId: soonEv.id, tickets: 1 }),
+    ).rejects.toMatchObject({ code: 'BOOKING_NOT_OPEN' });
+
+    await pool.query(`UPDATE events SET seats_available = 1 WHERE id = $1`, [soonEv.id]);
+    await expect(
+      bookingRepo.book({ userId: user.id, eventId: soonEv.id, tickets: 5 }),
+    ).rejects.toMatchObject({ code: 'BOOKING_NOT_OPEN' });
+
+    // 2. Event opened 10 seconds ago -> succeeds with price snapshot
+    const opensPast = new Date(Date.now() - 10_000);
+    const openPastEv = await eventRepo.create({
+      eventCode: 'OPEN-PAST',
+      name: 'Opened Past',
+      venue: 'Hall',
+      category: 'concert',
+      startsAt: startsFuture,
+      bookingOpensAt: opensPast,
+      ticketPrice: '350.00',
+      totalSeats: 10,
+      seatsAvailable: 10,
+    });
+    const ok = await bookingRepo.book({
+      userId: user.id,
+      eventId: openPastEv.id,
+      tickets: 2,
+      idempotencyKey: 'pause-idem-key-01',
+    });
+    expect(ok.replayed).toBe(false);
+    expect(ok.booking.unitPrice).toBe('350.00');
+    expect(ok.booking.totalPrice).toBe('700.00');
+
+    // 3. Moving bookingOpensAt into the future pauses new sales, keeps old bookings cancellable, and allows idempotent replay
+    await eventRepo.update(openPastEv.id, {
+      eventCode: openPastEv.eventCode,
+      name: openPastEv.name,
+      venue: openPastEv.venue,
+      category: openPastEv.category,
+      startsAt: openPastEv.startsAt,
+      bookingOpensAt: opensFuture,
+      ticketPrice: '350.00',
+    });
+
+    await expect(
+      bookingRepo.book({ userId: user.id, eventId: openPastEv.id, tickets: 1 }),
+    ).rejects.toMatchObject({ code: 'BOOKING_NOT_OPEN' });
+
+    const replay = await bookingRepo.book({
+      userId: user.id,
+      eventId: openPastEv.id,
+      tickets: 2,
+      idempotencyKey: 'pause-idem-key-01',
+    });
+    expect(replay.replayed).toBe(true);
+    expect(replay.booking.id).toBe(ok.booking.id);
+
+    const cancelled = await bookingRepo.cancel(ok.booking.id, user.id);
+    expect(cancelled.status).toBe('cancelled');
+  });
 });

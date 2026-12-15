@@ -162,4 +162,28 @@ describe('BookingService', () => {
     await expect(service.cancelBooking('b-1', 'other-user')).rejects.toThrow(NotFoundError);
     await expect(service.cancelBooking('b-1', 'u-1')).rejects.toThrow(ConflictError);
   });
+
+  it('propagates BOOKING_NOT_OPEN with details.bookingOpensAt and checks ticket count first', async () => {
+    const opensAt = '2026-12-20T10:00:00.000Z';
+    const err = new ConflictError('BOOKING_NOT_OPEN', "Bookings for this event haven't opened yet.", {
+      bookingOpensAt: opensAt,
+    } as never);
+    const repo = makeRepo({
+      book: jest.fn().mockRejectedValue(err),
+    });
+    const service = new BookingService(repo);
+
+    await expect(
+      service.bookTickets({ userId: 'u-1', eventId: 'e-soon', tickets: 0 }),
+    ).rejects.toThrow(ValidationError);
+    expect(repo.book).not.toHaveBeenCalled();
+
+    await expect(
+      service.bookTickets({ userId: 'u-1', eventId: 'e-soon', tickets: 2 }),
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'BOOKING_NOT_OPEN',
+      details: { bookingOpensAt: opensAt },
+    });
+  });
 });

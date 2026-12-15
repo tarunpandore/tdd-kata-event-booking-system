@@ -227,4 +227,39 @@ describe('Bookings concurrency invariants (integration)', () => {
     await Promise.allSettled([...cancelOps, ...bookOps, ...addOps]);
     await assertInventoryInvariant(ev.id);
   });
+
+  it('allows exactly 5 successes out of 20 parallel bookings on an event with past bookingOpensAt', async () => {
+    const users = await Promise.all(
+      Array.from({ length: 20 }, (_, i) =>
+        userRepo.create({
+          name: `PastOpen ${i}`,
+          email: `pastopen${i}@example.com`,
+          passwordHash: 'hash',
+          role: 'user',
+        }),
+      ),
+    );
+    const ev = await eventRepo.create({
+      eventCode: 'PAST-OPEN-RACE',
+      name: 'Past Open Race',
+      venue: 'Arena',
+      category: 'concert',
+      startsAt: future(24),
+      bookingOpensAt: new Date(Date.now() - 3_600_000),
+      ticketPrice: '500.00',
+      totalSeats: 5,
+      seatsAvailable: 5,
+    });
+
+    const results = await Promise.allSettled(
+      users.map((u) => bookingRepo.book({ userId: u.id, eventId: ev.id, tickets: 1 })),
+    );
+
+    const successes = results.filter((r) => r.status === 'fulfilled');
+    const failures = results.filter((r) => r.status === 'rejected');
+    expect(successes).toHaveLength(5);
+    expect(failures).toHaveLength(15);
+
+    await assertInventoryInvariant(ev.id);
+  });
 });
