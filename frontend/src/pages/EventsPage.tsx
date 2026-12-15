@@ -11,7 +11,9 @@ import { LoadingButton } from '../components/LoadingButton';
 import { EventCard } from '../features/events/EventCard';
 import { EventSheet } from '../features/events/EventSheet';
 import { FilterBar } from '../features/events/FilterBar';
+import { splitEventsIntoSections } from '../lib/bookingState';
 import { getErrorCopy } from '../lib/errors';
+import { EVENT_SECTION_TITLES } from '../lib/sectionTitles';
 import {
   EMPTY_FILTERS,
   hasActiveFilters,
@@ -46,21 +48,23 @@ export function EventsPage() {
     placeholderData: (prev) => prev,
   });
 
-  const sortedEvents = useMemo(() => {
-    if (!data) return [];
-    return [...data].sort(
-      (a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime(),
-    );
-  }, [data]);
+  const { comingSoon, openForBooking } = useMemo(
+    () => splitEventsIntoSections(data ?? []),
+    [data],
+  );
+  const visibleEvents = useMemo(
+    () => [...comingSoon, ...openForBooking],
+    [comingSoon, openForBooking],
+  );
 
   const availableCategories = useMemo(
-    () => sortedEvents.map((e) => e.category),
-    [sortedEvents],
+    () => visibleEvents.map((e) => e.category),
+    [visibleEvents],
   );
 
   const selectedEvent: EventItem | null = useMemo(
-    () => sortedEvents.find((e) => e.id === selectedEventId) ?? null,
-    [sortedEvents, selectedEventId],
+    () => visibleEvents.find((e) => e.id === selectedEventId) ?? null,
+    [visibleEvents, selectedEventId],
   );
 
   const handleRefresh = async () => {
@@ -80,7 +84,7 @@ export function EventsPage() {
             </h1>
             {!isLoading && data && (
               <p className="mt-1 text-sm text-ink-500">
-                {sortedEvents.length} {sortedEvents.length === 1 ? 'event' : 'events'} available
+                {visibleEvents.length} {visibleEvents.length === 1 ? 'event' : 'events'} available
               </p>
             )}
           </div>
@@ -116,7 +120,7 @@ export function EventsPage() {
               />
             ))}
           </div>
-        ) : sortedEvents.length === 0 ? (
+        ) : visibleEvents.length === 0 ? (
           activeFiltering ? (
             <EmptyState
               icon={SearchX}
@@ -146,18 +150,54 @@ export function EventsPage() {
             />
           )
         ) : (
-          <div
-            className={`grid gap-5 md:grid-cols-2 lg:grid-cols-3 transition-opacity ${
-              isFetching ? 'opacity-80' : 'opacity-100'
-            }`}
-          >
-            {sortedEvents.map((event) => (
-              <EventCard
-                key={event.id}
-                event={event}
-                onSelect={(ev) => setSelectedEventId(ev.id)}
-              />
-            ))}
+          <div className={`space-y-8 transition-opacity ${isFetching ? 'opacity-80' : 'opacity-100'}`}>
+            {comingSoon.length > 0 && (
+              <section aria-labelledby="section-coming-soon" className="space-y-4">
+                <div className="flex items-baseline justify-between gap-2">
+                  <h2
+                    id="section-coming-soon"
+                    className="font-display text-xl font-bold text-ink-900"
+                  >
+                    {EVENT_SECTION_TITLES.comingSoon} ({comingSoon.length})
+                  </h2>
+                </div>
+                <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+                  {comingSoon.map((event) => (
+                    <EventCard
+                      key={event.id}
+                      event={event}
+                      onSelect={(ev) => setSelectedEventId(ev.id)}
+                    />
+                  ))}
+                </div>
+              </section>
+            )}
+
+            <section aria-labelledby="section-open-for-booking" className="space-y-4">
+              <div className="flex items-baseline justify-between gap-2">
+                <h2
+                  id="section-open-for-booking"
+                  className="font-display text-xl font-bold text-ink-900"
+                >
+                  {EVENT_SECTION_TITLES.openForBooking} ({openForBooking.length})
+                </h2>
+              </div>
+              {openForBooking.length === 0 ? (
+                <p className="rounded-[16px] border border-line bg-card p-6 text-sm text-ink-500">
+                  Nothing is on sale yet. Check back when bookings open.
+                </p>
+              ) : (
+                <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+                  {openForBooking.map((event) => (
+                    <EventCard
+                      key={event.id}
+                      event={event}
+                      onSelect={(ev) => setSelectedEventId(ev.id)}
+                    />
+                  ))}
+                </div>
+              )}
+            </section>
           </div>
         )}
       </div>

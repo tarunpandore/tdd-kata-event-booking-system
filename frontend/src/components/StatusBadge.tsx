@@ -6,6 +6,7 @@ export type StatusKind =
   | 'sold_out'
   | 'started'
   | 'few_left'
+  | 'not_open'
   | 'event_removed'
   | 'past_event';
 
@@ -37,6 +38,11 @@ const CONFIG: Record<
     label: 'Few left',
     classes: 'border-warning-600/30 bg-warning-600/10 text-warning-600',
     Icon: AlertTriangle,
+  },
+  not_open: {
+    label: 'Coming soon',
+    classes: 'border-brand-600/25 bg-brand-50 text-brand-600',
+    Icon: Clock,
   },
   event_removed: {
     label: 'Event removed',

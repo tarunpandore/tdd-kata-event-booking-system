@@ -11,7 +11,7 @@ import { StatusBadge } from '../../components/StatusBadge';
 import { getEventAvailability } from '../../lib/availability';
 import { formatEventDateTime, formatShortDate } from '../../lib/datetime';
 import { ApiClientError, NetworkError, getErrorCopy } from '../../lib/errors';
-import { estimateTotal, formatInr } from '../../lib/money';
+import { estimateTotal, formatCount, formatInr } from '../../lib/money';
 import type { BookingItem, EventItem } from '../../types/api';
 
 interface EventSheetProps {
@@ -49,6 +49,7 @@ function EventSheetInner({
   const [ambiguousFailure, setAmbiguousFailure] = useState(false);
   const [stepperLocked, setStepperLocked] = useState(false);
   const [bannerError, setBannerError] = useState<string | null>(null);
+  const [overrideBookingOpensAt, setOverrideBookingOpensAt] = useState<string | null>(null);
   const [confirmedBooking, setConfirmedBooking] = useState<BookingItem | null>(null);
   const [copiedRef, setCopiedRef] = useState(false);
 
@@ -62,10 +63,12 @@ function EventSheetInner({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [pending, onClose]);
 
+  const effectiveBookingOpensAt = overrideBookingOpensAt ?? event.bookingOpensAt ?? null;
   const { state, fewLeft } = getEventAvailability({
     seatsAvailable: event.seatsAvailable,
     totalSeats: event.totalSeats,
     startsAt: event.startsAt,
+    bookingOpensAt: effectiveBookingOpensAt,
   });
 
   const maxSeats = Math.max(0, event.seatsAvailable);
@@ -109,7 +112,13 @@ function EventSheetInner({
         setStepperLocked(true);
         setBannerError("We couldn't confirm whether your booking went through.");
       } else if (err instanceof ApiClientError) {
-        if (err.code === 'EVENT_STARTED' || err.code === 'SOLD_OUT' || err.code === 'INSUFFICIENT_SEATS') {
+        if (err.code === 'BOOKING_NOT_OPEN') {
+          const opensAt =
+            err.details && !Array.isArray(err.details) ? err.details.bookingOpensAt : undefined;
+          setOverrideBookingOpensAt(opensAt ?? new Date(Date.now() + 60_000).toISOString());
+          setBannerError(getErrorCopy(err));
+          await onBookedOrRefresh();
+        } else if (err.code === 'EVENT_STARTED' || err.code === 'SOLD_OUT' || err.code === 'INSUFFICIENT_SEATS') {
           await onBookedOrRefresh();
           if (err.code === 'INSUFFICIENT_SEATS' && maxSeats > 0) {
             const clamped = Math.min(parsedQty, maxSeats);
@@ -276,6 +285,7 @@ function EventSheetInner({
 
                 <div className="flex flex-wrap items-center gap-2">
                   <CategoryTag category={event.category} />
+                  {state === 'not_open' && <StatusBadge kind="not_open" />}
                   {state === 'sold_out' && <StatusBadge kind="sold_out" />}
                   {state === 'started' && <StatusBadge kind="started" />}
                   {state === 'available' && fewLeft && <StatusBadge kind="few_left" />}
@@ -300,17 +310,25 @@ function EventSheetInner({
                   </p>
                 </div>
 
-                <AvailabilityMeter
-                  seatsAvailable={event.seatsAvailable}
-                  totalSeats={event.totalSeats}
-                  fewLeft={fewLeft}
-                />
+                {state === 'not_open' ? (
+                  <p className="text-sm font-medium text-ink-500 tabular-nums">
+                    {formatCount(event.totalSeats)} {event.totalSeats === 1 ? 'ticket' : 'tickets'}
+                  </p>
+                ) : (
+                  <AvailabilityMeter
+                    seatsAvailable={event.seatsAvailable}
+                    totalSeats={event.totalSeats}
+                    fewLeft={fewLeft}
+                  />
+                )}
               </div>
 
               {/* Right: Ticket selection */}
               <div className="flex flex-col justify-between rounded-[18px] border border-line bg-paper p-5">
                 <div className="space-y-4">
-                  <h3 className="font-display text-lg font-bold text-ink-900">Select tickets</h3>
+                  <h3 className="font-display text-lg font-bold text-ink-900">
+                    {state === 'not_open' ? 'Booking status' : 'Select tickets'}
+                  </h3>
 
                   {bannerError && (
                     <Banner variant={ambiguousFailure ? 'warning' : 'error'}>
@@ -339,7 +357,15 @@ function EventSheetInner({
                     </Banner>
                   )}
 
-                  {state !== 'available' ? (
+                  {state === 'not_open' ? (
+                    !bannerError && (
+                      <Banner variant="info">
+                        {effectiveBookingOpensAt
+                          ? `Bookings open on ${formatEventDateTime(effectiveBookingOpensAt)}.`
+                          : "Bookings for this event haven't opened yet."}
+                      </Banner>
+                    )
+                  ) : state !== 'available' ? (
                     <Banner variant="info">
                       {state === 'sold_out'
                         ? 'This event is sold out.'
@@ -410,20 +436,29 @@ function EventSheetInner({
                   )}
                 </div>
 
-                <div className="mt-6 pt-2">
-                  <LoadingButton
-                    variant="primary"
-                    className="w-full"
-                    pending={pending}
-                    pendingLabel="Booking…"
-                    disabled={state !== 'available' || !qtyValid}
-                    onClick={() => void handleConfirm()}
-                  >
-                    {formattedEstimate === 'Free'
-                      ? 'Confirm booking'
-                      : `Confirm booking · ${formattedEstimate}`}
-                  </LoadingButton>
-                </div>
+                {state !== 'not_open' && (
+                  <div className="mt-6 pt-2">
+                    <LoadingButton
+                      variant="primary"
+                      className="w-full"
+                      pending={pending}
+                      pendingLabel="Booking…"
+                      disabled={state !== 'available' || !qtyValid}
+                      onClick={() => void handleConfirm()}
+                    >
+                      {formattedEstimate === 'Free'
+                        ? 'Confirm booking'
+                        : `Confirm booking · ${formattedEstimate}`}
+                    </LoadingButton>
+                  </div>
+                )}
+                {state === 'not_open' && effectiveBookingOpensAt && (
+                  <div className="mt-6 pt-2">
+                    <LoadingButton variant="secondary" className="w-full" disabled>
+                      Opens {formatShortDate(effectiveBookingOpensAt)}
+                    </LoadingButton>
+                  </div>
+                )}
               </div>
             </div>
           )}

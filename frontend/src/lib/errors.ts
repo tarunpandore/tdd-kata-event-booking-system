@@ -1,4 +1,5 @@
 import type { ApiErrorEnvelope } from '../types/api';
+import { formatEventDateTime } from './datetime';
 
 export class ApiClientError extends Error {
   public readonly status: number;
@@ -66,6 +67,13 @@ export function getErrorCopy(
     return context?.available !== undefined
       ? `Only ${context.available} tickets are left. We've updated your selection.`
       : 'Not enough tickets are left for your selection.';
+  }
+  if (err.code === 'BOOKING_NOT_OPEN') {
+    const opensAt =
+      err.details && !Array.isArray(err.details) ? err.details.bookingOpensAt : undefined;
+    return opensAt
+      ? `Bookings for this event haven't opened yet. Opens ${formatEventDateTime(opensAt)}.`
+      : "Bookings for this event haven't opened yet.";
   }
   if (err.code === 'NOT_FOUND') {
     return context?.kind === 'booking'
