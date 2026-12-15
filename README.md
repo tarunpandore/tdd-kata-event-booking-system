@@ -167,6 +167,10 @@ npm run build
 |---|---|
 | ![Manage Events](docs/screenshots/05-admin-events.png) | ![Not Found](docs/screenshots/06-not-found.png) |
 
+| Coming Soon Event Sheet (Read-Only) | Admin Event Form (Scheduled Opening) |
+|---|---|
+| ![Coming Soon Event Sheet](docs/screenshots/07-coming-soon-sheet.png) | ![Admin Event Form](docs/screenshots/08-admin-event-form.png) |
+
 ---
 
 ## API summary
