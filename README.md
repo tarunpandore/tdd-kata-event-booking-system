@@ -83,6 +83,23 @@ Key engineering properties:
    npm run dev
    ```
 
+### Try it yourself (demo seed for "Coming soon" events)
+To populate your development database with a realistic mix of coming-soon and open events (including a 3-minute event that transitions to "Open for booking", a few-left event, and a sold-out event):
+1. Ensure migrations are up to date (`npm run migrate:up` in `backend/`).
+2. Set `ALLOW_DEMO_SEED=true` (and optionally `DEMO_USER_EMAIL` + `DEMO_USER_PASSWORD` to also create a demo user with real bookings for the few-left and sold-out events). The script refuses to run when `NODE_ENV` is `production` or `test`, touches only `DEMO-*` event codes, and is idempotent (re-running refreshes relative dates without duplicating events or bookings).
+   ```bash
+   cd backend
+   ALLOW_DEMO_SEED=true npm run seed:demo
+   ```
+3. Removing demo data is manual (not automated) if you want to clean up `DEMO-*` events later.
+
+**Manual check list:**
+1. Log in as the demo user: top section **"Coming soon"** shows 4 events sorted by opening time with no Book buttons; **"Open for booking"** below shows 4 events (one few-left, one sold-out).
+2. Open a coming-soon card: read-only sheet with the opening date.
+3. Wait for the 3-minute event (`DEMO-SOON-3M`) to open, then refresh: it appears under **"Open for booking"** and can be booked.
+4. Log in as the admin: create an event with **"Schedule booking opening"**, edit it to **"Open for booking immediately"**, and back; verify the badge and sections change after refetch.
+5. While an event is coming soon, call `POST /api/events/:id/book` directly: expect `409 BOOKING_NOT_OPEN` and no seat change.
+
 ---
 
 ## Running tests
@@ -121,18 +138,18 @@ npm run build
 ## Test report
 
 ### Backend (`npx jest --runInBand --coverage`)
-- **Test Suites:** 15 passed, 15 total (8 unit suites, 7 integration & concurrency suites)
-- **Tests:** 87 passed, 87 total
+- **Test Suites:** 16 passed, 16 total (8 unit suites, 8 integration & concurrency suites)
+- **Tests:** 97 passed, 97 total
 - **Coverage (`All files`):**
-  - **Statements:** `92.91%`
-  - **Branches:** `83.27%`
-  - **Functions:** `99.17%`
-  - **Lines:** `93.68%` (target ≥ 90% met)
-  - Core services (`auth.service.ts`, `event.service.ts`, `booking.service.ts`): `100%` line coverage
+  - **Statements:** `93.05%`
+  - **Branches:** `83.86%`
+  - **Functions:** `99.2%`
+  - **Lines:** `94.02%` (target ≥ 90% met)
+  - Core services (`auth.service.ts`, `event.service.ts`, `booking.service.ts`, `seedDemo.ts`): `100%` line coverage
 
 ### Frontend (`npm run test`)
-- **Test Files:** 3 passed, 3 total (`lib.test.ts`, `apiClient.test.ts`, `bookingDialog.test.tsx`)
-- **Tests:** 15 passed, 15 total
+- **Test Files:** 6 passed, 6 total (`lib.test.ts`, `apiClient.test.ts`, `bookingDialog.test.tsx`, `bookingState.test.ts`, `eventsComingSoon.test.tsx`, `adminEventForm.test.tsx`)
+- **Tests:** 32 passed, 32 total
 
 ---
 
