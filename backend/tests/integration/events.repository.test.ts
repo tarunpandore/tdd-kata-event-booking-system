@@ -207,4 +207,46 @@ describe('PgEventRepository & events migration (integration)', () => {
     await repo.softDelete(ev.id);
     await expect(repo.addSeats(ev.id, 10)).rejects.toThrow(NotFoundError);
   });
+
+  it('supports nullable booking_opens_at column and enforces booking_opens_at < starts_at', async () => {
+    const colRes = await pool.query<{ is_nullable: string; data_type: string }>(
+      `SELECT is_nullable, data_type
+         FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'events' AND column_name = 'booking_opens_at'`,
+    );
+    expect(colRes.rows).toHaveLength(1);
+    expect(colRes.rows[0]?.is_nullable).toBe('YES');
+    expect(colRes.rows[0]?.data_type).toBe('timestamp with time zone');
+
+    const nullInsert = await pool.query<{ booking_opens_at: Date | null }>(
+      `INSERT INTO events (event_code, name, venue, category, starts_at, ticket_price, total_seats, seats_available)
+       VALUES ('OPEN-NULL', 'Open Null', 'V', 'concert', now() + interval '10 days', 100.00, 10, 10)
+       RETURNING booking_opens_at`,
+    );
+    expect(nullInsert.rows[0]?.booking_opens_at).toBeNull();
+
+    // booking_opens_at > starts_at -> 23514 check_violation
+    await expect(
+      pool.query(
+        `INSERT INTO events (event_code, name, venue, category, starts_at, booking_opens_at, ticket_price, total_seats, seats_available)
+         VALUES ('BAD-AFTER', 'Bad', 'V', 'concert', now() + interval '5 days', now() + interval '6 days', 100.00, 10, 10)`,
+      ),
+    ).rejects.toMatchObject({ code: '23514' });
+
+    // booking_opens_at = starts_at -> 23514 check_violation
+    await expect(
+      pool.query(
+        `INSERT INTO events (event_code, name, venue, category, starts_at, booking_opens_at, ticket_price, total_seats, seats_available)
+         VALUES ('BAD-EQUAL', 'Bad Equal', 'V', 'concert', '2030-01-10T10:00:00Z', '2030-01-10T10:00:00Z', 100.00, 10, 10)`,
+      ),
+    ).rejects.toMatchObject({ code: '23514' });
+
+    // booking_opens_at < starts_at -> succeeds
+    const validInsert = await pool.query<{ booking_opens_at: Date | null }>(
+      `INSERT INTO events (event_code, name, venue, category, starts_at, booking_opens_at, ticket_price, total_seats, seats_available)
+       VALUES ('GOOD-BEFORE', 'Good', 'V', 'concert', now() + interval '10 days', now() + interval '2 days', 100.00, 10, 10)
+       RETURNING booking_opens_at`,
+    );
+    expect(validInsert.rows[0]?.booking_opens_at).toBeInstanceOf(Date);
+  });
 });
