@@ -1,4 +1,6 @@
-export type AvailabilityState = 'available' | 'sold_out' | 'started';
+import { getBookingState, type BookingState } from './bookingState';
+
+export type AvailabilityState = BookingState;
 
 export interface EventAvailability {
   state: AvailabilityState;
@@ -6,29 +8,30 @@ export interface EventAvailability {
 }
 
 /**
- * Single pure availability function (AGENTS §9): derives button/card state
- * from `{ seatsAvailable, totalSeats, startsAt, now }`.
+ * Single pure availability helper (AGENTS §9, SPEC E-9.11):
+ * derives `{ state, fewLeft }` from `getBookingState`.
  */
 export function getEventAvailability(input: {
   seatsAvailable: number;
   totalSeats: number;
   startsAt: string | Date;
+  bookingOpensAt?: string | Date | null;
   now?: Date;
 }): EventAvailability {
-  const nowMs = (input.now ?? new Date()).getTime();
-  const startsMs =
-    input.startsAt instanceof Date ? input.startsAt.getTime() : new Date(input.startsAt).getTime();
+  const state = getBookingState({
+    seatsAvailable: input.seatsAvailable,
+    startsAt: input.startsAt,
+    bookingOpensAt: input.bookingOpensAt ?? null,
+    now: input.now,
+  });
 
-  if (startsMs <= nowMs) {
-    return { state: 'started', fewLeft: false };
-  }
-  if (input.seatsAvailable <= 0) {
-    return { state: 'sold_out', fewLeft: false };
+  if (state !== 'available') {
+    return { state, fewLeft: false };
   }
 
   const fewLeftThreshold = Math.max(1, Math.floor(input.totalSeats * 0.1));
   return {
-    state: 'available',
+    state,
     fewLeft: input.seatsAvailable <= fewLeftThreshold,
   };
 }

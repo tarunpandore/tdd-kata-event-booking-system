@@ -155,7 +155,11 @@ function EventFormDrawerInner({
           setBannerError("This event has already started and can't be edited.");
         } else if (err.code === 'NOT_FOUND') {
           setBannerError('This event no longer exists.');
-        } else if (err.code === 'VALIDATION_ERROR' && err.details?.length) {
+        } else if (
+          err.code === 'VALIDATION_ERROR' &&
+          Array.isArray(err.details) &&
+          err.details.length > 0
+        ) {
           const mapped: Record<string, string> = {};
           for (const d of err.details) {
             if (d.path) mapped[d.path] = d.message;

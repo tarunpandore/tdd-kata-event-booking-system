@@ -15,6 +15,7 @@ export interface EventItem {
   venue: string;
   category: string;
   startsAt: string;
+  bookingOpensAt?: string | null;
   ticketPrice: string;
   totalSeats: number;
   seatsAvailable: number;
@@ -52,6 +53,6 @@ export interface ApiErrorEnvelope {
   error: {
     code: string;
     message: string;
-    details?: ApiErrorDetail[];
+    details?: ApiErrorDetail[] | { bookingOpensAt?: string };
   };
 }

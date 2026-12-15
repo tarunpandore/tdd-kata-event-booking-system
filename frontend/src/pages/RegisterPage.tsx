@@ -55,7 +55,12 @@ export function RegisterPage() {
       if (err instanceof ApiClientError && err.code === 'EMAIL_EXISTS') {
         setEmailExists(true);
         setFieldErrors({ email: getErrorCopy(err) });
-      } else if (err instanceof ApiClientError && err.code === 'VALIDATION_ERROR' && err.details?.length) {
+      } else if (
+        err instanceof ApiClientError &&
+        err.code === 'VALIDATION_ERROR' &&
+        Array.isArray(err.details) &&
+        err.details.length > 0
+      ) {
         const mapped: { name?: string; email?: string; password?: string } = {};
         for (const d of err.details) {
           if (d.path === 'name') mapped.name = d.message;

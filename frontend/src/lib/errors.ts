@@ -1,11 +1,16 @@
-import type { ApiErrorDetail } from '../types/api';
+import type { ApiErrorEnvelope } from '../types/api';
 
 export class ApiClientError extends Error {
   public readonly status: number;
   public readonly code: string;
-  public readonly details?: ApiErrorDetail[];
+  public readonly details?: ApiErrorEnvelope['error']['details'];
 
-  constructor(status: number, code: string, message: string, details?: ApiErrorDetail[]) {
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    details?: ApiErrorEnvelope['error']['details'],
+  ) {
     super(message);
     this.name = 'ApiClientError';
     this.status = status;
