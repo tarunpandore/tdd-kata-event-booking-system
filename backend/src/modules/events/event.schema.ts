@@ -31,32 +31,55 @@ const moneyStringSchema = z
   .trim()
   .regex(MONEY_STRING_REGEX, 'Price must be a non-negative decimal string with at most 2 decimals');
 
-const isoDateTimeWithOffset = z
-  .string()
-  .datetime({ offset: true, message: 'startsAt must be an ISO-8601 timestamp with timezone offset or Z' })
-  .transform((val) => new Date(val));
+function isoDateTimeWithOffsetField(fieldName: string) {
+  return z
+    .string({ message: `${fieldName} must be an ISO-8601 timestamp with timezone offset or Z` })
+    .datetime({ offset: true, message: `${fieldName} must be an ISO-8601 timestamp with timezone offset or Z` })
+    .transform((val) => new Date(val));
+}
+
+function validateBookingOpensBeforeStart(
+  data: { startsAt: Date; bookingOpensAt?: Date | null },
+  ctx: z.RefinementCtx,
+): void {
+  if (
+    data.bookingOpensAt !== undefined &&
+    data.bookingOpensAt !== null &&
+    data.bookingOpensAt.getTime() >= data.startsAt.getTime()
+  ) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['bookingOpensAt'],
+      message: 'bookingOpensAt must be strictly before startsAt',
+    });
+  }
+}
 
 const eventBaseFields = {
   eventCode: eventCodeSchema,
   name: z.string().trim().min(1, 'name is required').max(200),
   venue: z.string().trim().min(1, 'venue is required').max(200),
   category: z.string().trim().toLowerCase().min(1, 'category is required').max(64),
-  startsAt: isoDateTimeWithOffset,
+  startsAt: isoDateTimeWithOffsetField('startsAt'),
   ticketPrice: moneyStringSchema,
 };
 
-export const createEventSchema = z.object({
-  ...eventBaseFields,
-  seatsAvailable: z
-    .number()
-    .int('seatsAvailable must be a whole number')
-    .min(1, 'seatsAvailable must be at least 1')
-    .max(MAX_TOTAL_SEATS, `seatsAvailable cannot exceed ${MAX_TOTAL_SEATS}`),
-});
+export const createEventSchema = z
+  .object({
+    ...eventBaseFields,
+    bookingOpensAt: isoDateTimeWithOffsetField('bookingOpensAt').nullable().optional(),
+    seatsAvailable: z
+      .number()
+      .int('seatsAvailable must be a whole number')
+      .min(1, 'seatsAvailable must be at least 1')
+      .max(MAX_TOTAL_SEATS, `seatsAvailable cannot exceed ${MAX_TOTAL_SEATS}`),
+  })
+  .superRefine(validateBookingOpensBeforeStart);
 
 export const updateEventSchema = z
   .object({
     ...eventBaseFields,
+    bookingOpensAt: isoDateTimeWithOffsetField('bookingOpensAt').nullable(),
     seatsAvailable: z.unknown().optional(),
     totalSeats: z.unknown().optional(),
   })
@@ -67,6 +90,7 @@ export const updateEventSchema = z
         message: 'Seat capacity cannot be modified via PUT; use POST /api/events/:id/add-seats',
       });
     }
+    validateBookingOpensBeforeStart(data, ctx);
   })
   .transform(({ seatsAvailable: _s, totalSeats: _t, ...rest }) => rest);
 

@@ -23,6 +23,7 @@ export class EventService {
       venue: input.venue,
       category: input.category,
       startsAt: input.startsAt,
+      bookingOpensAt: input.bookingOpensAt ?? null,
       ticketPrice: input.ticketPrice,
       totalSeats: input.seatsAvailable,
       seatsAvailable: input.seatsAvailable,

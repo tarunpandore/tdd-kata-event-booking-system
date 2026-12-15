@@ -7,6 +7,7 @@ export interface EventRecord {
   venue: string;
   category: string;
   startsAt: Date;
+  bookingOpensAt: Date | null;
   ticketPrice: string;
   totalSeats: number;
   seatsAvailable: number;
@@ -18,6 +19,7 @@ export interface CreateEventRepoInput {
   venue: string;
   category: string;
   startsAt: Date;
+  bookingOpensAt?: Date | null;
   ticketPrice: string;
   totalSeats: number;
   seatsAvailable: number;

@@ -14,12 +14,13 @@ interface EventRow {
   venue: string;
   category: string;
   starts_at: Date;
+  booking_opens_at: Date | null;
   ticket_price: string;
   total_seats: number;
   seats_available: number;
 }
 
-const EVENT_COLUMNS = `id, event_code, name, venue, category, starts_at, ticket_price::text AS ticket_price, total_seats, seats_available`;
+const EVENT_COLUMNS = `id, event_code, name, venue, category, starts_at, booking_opens_at, ticket_price::text AS ticket_price, total_seats, seats_available`;
 
 function mapEventRow(row: EventRow): EventRecord {
   return {
@@ -29,6 +30,7 @@ function mapEventRow(row: EventRow): EventRecord {
     venue: row.venue,
     category: row.category,
     startsAt: row.starts_at,
+    bookingOpensAt: row.booking_opens_at,
     ticketPrice: row.ticket_price,
     totalSeats: row.total_seats,
     seatsAvailable: row.seats_available,
@@ -49,8 +51,8 @@ export class PgEventRepository implements EventRepository {
   async create(input: CreateEventRepoInput): Promise<EventRecord> {
     try {
       const res = await this.pool.query<EventRow>(
-        `INSERT INTO events (event_code, name, venue, category, starts_at, ticket_price, total_seats, seats_available)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        `INSERT INTO events (event_code, name, venue, category, starts_at, booking_opens_at, ticket_price, total_seats, seats_available)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
          RETURNING ${EVENT_COLUMNS}`,
         [
           input.eventCode,
@@ -58,6 +60,7 @@ export class PgEventRepository implements EventRepository {
           input.venue,
           input.category,
           input.startsAt,
+          input.bookingOpensAt ?? null,
           input.ticketPrice,
           input.totalSeats,
           input.seatsAvailable,
@@ -136,7 +139,8 @@ export class PgEventRepository implements EventRepository {
              venue = $4,
              category = $5,
              starts_at = $6,
-             ticket_price = $7,
+             booking_opens_at = $7,
+             ticket_price = $8,
              updated_at = now()
          WHERE id = $1 AND deleted_at IS NULL AND starts_at > clock_timestamp()
          RETURNING ${EVENT_COLUMNS}`,
@@ -147,6 +151,7 @@ export class PgEventRepository implements EventRepository {
           input.venue,
           input.category,
           input.startsAt,
+          input.bookingOpensAt ?? null,
           input.ticketPrice,
         ],
       );
