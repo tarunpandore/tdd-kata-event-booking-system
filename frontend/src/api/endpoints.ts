@@ -13,6 +13,7 @@ export interface CreateEventPayload {
   venue: string;
   category: string;
   startsAt: string;
+  bookingOpensAt?: string | null;
   ticketPrice: string;
   seatsAvailable: number;
 }
@@ -23,6 +24,7 @@ export interface UpdateEventPayload {
   venue: string;
   category: string;
   startsAt: string;
+  bookingOpensAt: string | null;
   ticketPrice: string;
 }
 

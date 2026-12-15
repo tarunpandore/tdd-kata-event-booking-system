@@ -11,7 +11,8 @@ import { useToast } from '../components/ToastProvider';
 import { AddCapacityDialog } from '../features/admin/AddCapacityDialog';
 import { DeleteEventDialog } from '../features/admin/DeleteEventDialog';
 import { EventFormDrawer } from '../features/admin/EventFormDrawer';
-import { formatEventDateTime } from '../lib/datetime';
+import { getBookingState } from '../lib/bookingState';
+import { formatEventDateTime, formatShortDate } from '../lib/datetime';
 import { getErrorCopy } from '../lib/errors';
 import { formatCount, formatInr } from '../lib/money';
 import type { EventItem } from '../types/api';
@@ -137,13 +138,24 @@ export function AdminEventsPage() {
                 <tbody className="divide-y divide-line">
                   {filtered.map((ev) => {
                     const sold = ev.totalSeats - ev.seatsAvailable;
+                    const isComingSoon =
+                      getBookingState({
+                        seatsAvailable: ev.seatsAvailable,
+                        startsAt: ev.startsAt,
+                        bookingOpensAt: ev.bookingOpensAt ?? null,
+                      }) === 'not_open';
                     return (
                       <tr key={ev.id} className="hover:bg-paper/60">
                         <td className="px-5 py-4">
                           <p className="font-display font-bold text-ink-900">{ev.name}</p>
-                          <div className="mt-1 flex items-center gap-2">
+                          <div className="mt-1 flex flex-wrap items-center gap-2">
                             <span className="font-mono text-xs text-ink-500">{ev.eventCode}</span>
                             <CategoryTag category={ev.category} />
+                            {isComingSoon && ev.bookingOpensAt && (
+                              <span className="inline-flex items-center rounded-full border border-brand-600/25 bg-brand-50 px-2.5 py-0.5 text-xs font-semibold text-brand-600">
+                                Coming soon · opens {formatShortDate(ev.bookingOpensAt)}
+                              </span>
+                            )}
                           </div>
                         </td>
                         <td className="px-4 py-4 text-ink-700 whitespace-nowrap">
@@ -211,6 +223,12 @@ export function AdminEventsPage() {
             <div className="space-y-4 md:hidden">
               {filtered.map((ev) => {
                 const sold = ev.totalSeats - ev.seatsAvailable;
+                const isComingSoon =
+                  getBookingState({
+                    seatsAvailable: ev.seatsAvailable,
+                    startsAt: ev.startsAt,
+                    bookingOpensAt: ev.bookingOpensAt ?? null,
+                  }) === 'not_open';
                 return (
                   <div
                     key={ev.id}
@@ -228,6 +246,11 @@ export function AdminEventsPage() {
 
                     <div className="flex flex-wrap items-center gap-2 text-xs text-ink-500">
                       <CategoryTag category={ev.category} />
+                      {isComingSoon && ev.bookingOpensAt && (
+                        <span className="inline-flex items-center rounded-full border border-brand-600/25 bg-brand-50 px-2.5 py-0.5 text-xs font-semibold text-brand-600">
+                          Coming soon · opens {formatShortDate(ev.bookingOpensAt)}
+                        </span>
+                      )}
                       <span>{ev.venue}</span>
                       <span>· {formatEventDateTime(ev.startsAt)}</span>
                     </div>

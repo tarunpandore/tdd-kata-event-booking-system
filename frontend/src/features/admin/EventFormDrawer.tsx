@@ -61,6 +61,15 @@ function EventFormDrawerInner({
   const [time, setTime] = useState(
     editingEvent ? toLocalTimeInputValue(editingEvent.startsAt) : '19:00',
   );
+  const [openingMode, setOpeningMode] = useState<'immediate' | 'scheduled'>(
+    editingEvent?.bookingOpensAt ? 'scheduled' : 'immediate',
+  );
+  const [opensDate, setOpensDate] = useState(
+    editingEvent?.bookingOpensAt ? toLocalDateInputValue(editingEvent.bookingOpensAt) : '',
+  );
+  const [opensTime, setOpensTime] = useState(
+    editingEvent?.bookingOpensAt ? toLocalTimeInputValue(editingEvent.bookingOpensAt) : '10:00',
+  );
   const [ticketPrice, setTicketPrice] = useState(editingEvent?.ticketPrice ?? '');
   const [seatsAvailable, setSeatsAvailable] = useState(
     editingEvent ? String(editingEvent.seatsAvailable) : '100',
@@ -103,6 +112,17 @@ function EventFormDrawerInner({
         errs.startsAt = 'Start date and time must be in the future.';
       }
     }
+    if (openingMode === 'scheduled') {
+      if (!opensDate || !opensTime) {
+        errs.bookingOpensAt = 'Booking opening date and time are required.';
+      } else if (date && time) {
+        const opensIso = combineLocalDateAndTimeToIso(opensDate, opensTime);
+        const startsIso = combineLocalDateAndTimeToIso(date, time);
+        if (new Date(opensIso).getTime() >= new Date(startsIso).getTime()) {
+          errs.bookingOpensAt = 'Booking opening must be strictly before the event start time.';
+        }
+      }
+    }
     if (!MONEY_REGEX.test(ticketPrice.trim())) {
       errs.ticketPrice = 'Enter a valid non-negative price with up to 2 decimals.';
     }
@@ -121,6 +141,8 @@ function EventFormDrawerInner({
     setFieldErrors({});
     setPending(true);
     const startsAtIso = combineLocalDateAndTimeToIso(date, time);
+    const bookingOpensAtIso =
+      openingMode === 'scheduled' ? combineLocalDateAndTimeToIso(opensDate, opensTime) : null;
 
     try {
       if (editingEvent) {
@@ -130,6 +152,7 @@ function EventFormDrawerInner({
           venue: venue.trim(),
           category: category.trim().toLowerCase(),
           startsAt: startsAtIso,
+          bookingOpensAt: bookingOpensAtIso,
           ticketPrice: ticketPrice.trim(),
         });
         await onSaved('edit');
@@ -140,6 +163,7 @@ function EventFormDrawerInner({
           venue: venue.trim(),
           category: category.trim().toLowerCase(),
           startsAt: startsAtIso,
+          ...(bookingOpensAtIso !== null ? { bookingOpensAt: bookingOpensAtIso } : {}),
           ticketPrice: ticketPrice.trim(),
           seatsAvailable: Number(seatsAvailable),
         });
@@ -336,6 +360,70 @@ function EventFormDrawerInner({
             </div>
             {fieldErrors.startsAt && (
               <p className="text-xs font-medium text-danger-600">{fieldErrors.startsAt}</p>
+            )}
+          </div>
+
+          <div className="space-y-3 border-t border-line pt-5">
+            <h3 className="text-xs font-bold tracking-wider uppercase text-ink-500">
+              Booking opening
+            </h3>
+            <div className="space-y-2">
+              <label className="flex cursor-pointer items-center gap-2.5 text-sm text-ink-900">
+                <input
+                  type="radio"
+                  name="booking-opening-mode"
+                  disabled={pending || lockedStarted}
+                  checked={openingMode === 'immediate'}
+                  onChange={() => setOpeningMode('immediate')}
+                  className="h-4 w-4 accent-brand-600"
+                />
+                <span>Open for booking immediately</span>
+              </label>
+              <label className="flex cursor-pointer items-center gap-2.5 text-sm text-ink-900">
+                <input
+                  type="radio"
+                  name="booking-opening-mode"
+                  disabled={pending || lockedStarted}
+                  checked={openingMode === 'scheduled'}
+                  onChange={() => setOpeningMode('scheduled')}
+                  className="h-4 w-4 accent-brand-600"
+                />
+                <span>Schedule booking opening</span>
+              </label>
+            </div>
+
+            {openingMode === 'scheduled' && (
+              <div className="grid grid-cols-2 gap-3 pt-1">
+                <div>
+                  <label htmlFor="ev-opens-date" className="block text-sm font-medium text-ink-700">
+                    Booking opens date
+                  </label>
+                  <input
+                    id="ev-opens-date"
+                    type="date"
+                    readOnly={pending || lockedStarted}
+                    value={opensDate}
+                    onChange={(e) => setOpensDate(e.target.value)}
+                    className="mt-1.5 min-h-[44px] w-full rounded-[12px] border border-line bg-card px-3 text-sm read-only:bg-paper"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="ev-opens-time" className="block text-sm font-medium text-ink-700">
+                    Booking opens time (local)
+                  </label>
+                  <input
+                    id="ev-opens-time"
+                    type="time"
+                    readOnly={pending || lockedStarted}
+                    value={opensTime}
+                    onChange={(e) => setOpensTime(e.target.value)}
+                    className="mt-1.5 min-h-[44px] w-full rounded-[12px] border border-line bg-card px-3 text-sm read-only:bg-paper"
+                  />
+                </div>
+              </div>
+            )}
+            {fieldErrors.bookingOpensAt && (
+              <p className="text-xs font-medium text-danger-600">{fieldErrors.bookingOpensAt}</p>
             )}
           </div>
 
